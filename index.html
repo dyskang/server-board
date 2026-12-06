@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서버 현황 · 대기 리스트</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@500;700;800&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 관제실처럼 차분하고 정확하게. 한눈에 '지금 비어 있는 서버'가 보여야 함
+   IDEA: 지하철 노선도 — 서버는 역, 상태는 역의 색
+   PICTURE: 굵은 노선 위에 서버 역이 놓인 상단 노선도 + 아래 서버 카드
+   COLOUR/TYPE: 흰 바탕, 초록(비어있음) 빨강(사용중) 앰버(점검) 파랑(대기); Figtree 800 + Noto Sans KR
+   LAYOUT: 노선도 밴드 → 서버 카드 격자(좌) + 대기열(우), 900px 아래로는 세로 쌓기 */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1116);--panel:light-dark(#f4f6f8,#171b22);--ink:light-dark(#111418,#eef1f5);--mute:light-dark(#5c6570,#9aa4b0);--line:light-dark(#dfe3e8,#2a303a);
+--free:#00a05a;--busy:#e6261f;--maint:#ffb400;--q:#0a5cff;--track:light-dark(#111418,#eef1f5)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Figtree,"Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:Figtree,"Noto Sans KR",sans-serif;font-weight:800;line-height:1.1;margin:0;text-wrap:balance}
+button,input,select{font:inherit;font-size:16px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+h1{font-size:clamp(30px,5vw,46px)}
+.sub{color:var(--mute);margin:6px 0 0}
+.stats{display:flex;flex-wrap:wrap;gap:8px}
+.stat{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--panel);font-weight:700;white-space:nowrap}
+.stat b{font-family:Figtree;font-size:20px}
+.dot{width:12px;height:12px;border-radius:50%;flex:none}
+.metro{margin-top:28px;padding:8px 0 4px}
+.line{position:relative;display:flex;gap:0;min-width:max-content;padding:0 8px}
+.line::before{content:"";position:absolute;left:0;right:0;top:27px;height:10px;border-radius:5px;background:var(--track)}
+.stn{position:relative;display:flex;flex-direction:column;align-items:center;width:120px;text-align:center;background:none;border:0;color:inherit;cursor:pointer;padding:0 4px}
+.stn i{display:block;width:44px;height:44px;margin-top:10px;border-radius:50%;background:var(--bg);border:9px solid var(--c);transition:transform .2s}
+.stn:hover i,.stn:focus-visible i{transform:scale(1.12)}
+.stn strong{margin-top:8px;font-size:15px;line-height:1.2}
+.stn small{color:var(--mute);font-size:13px}
+.empty{color:var(--mute);padding:20px 0}
+.note{font-size:13px;color:var(--mute);margin:8px 0 0}
+</style>
+<header class="band" style="border-bottom:1px solid var(--line)">
+ <div class="wrap">
+  <div class="top">
+   <div><h1>서버 현황</h1><p class="sub" id="sync">불러오는 중…</p></div>
+   <div class="stats" id="stats"></div>
+  </div>
+  <div class="metro scroll"><div class="line" id="metro"></div></div>
+ </div>
+</header>
+
+<style>
+.main{display:grid;gap:clamp(24px,3vw,40px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.main{grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+h2{font-size:24px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr))}
+.card{background:var(--panel);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px;border-top:6px solid var(--c);scroll-margin-top:16px}
+.card.flash{outline:3px solid var(--q);outline-offset:2px}
+.ch{display:flex;justify-content:space-between;align-items:start;gap:8px}
+.ch h3{margin:0;font-size:19px;font-family:Figtree,"Noto Sans KR";font-weight:800;overflow-wrap:anywhere}
+.spec{color:var(--mute);font-size:14px;margin:2px 0 0;overflow-wrap:anywhere}
+.pill{flex:none;font-size:13px;font-weight:700;padding:3px 10px;border-radius:999px;color:#fff;background:var(--c);white-space:nowrap}
+.pill.maint{color:#111}
+.who{font-size:15px;line-height:1.45}
+.who b{font-size:17px}
+.time{font-size:14px;color:var(--mute)}
+.late{color:var(--busy);font-weight:700}
+.next{font-size:14px;color:var(--q);font-weight:700}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto}
+.btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;font-weight:700;font-size:15px}
+.btn:hover{border-color:var(--mute)}
+.btn.go{background:var(--free);border-color:var(--free);color:#fff}
+.btn.stop{background:var(--busy);border-color:var(--busy);color:#fff}
+.btn.pri{background:var(--q);border-color:var(--q);color:#fff}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--mute);padding:0 10px}
+:focus-visible{outline:3px solid var(--q);outline-offset:2px}
+.tag{font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:2px}
+</style>
+<main class="band"><div class="wrap main">
+ <section>
+  <div class="head"><h2>서버 목록</h2><button class="btn" id="addSrv">＋ 서버 추가</button></div>
+  <div class="grid" id="servers"></div>
+  <p class="note" id="sampleNote" hidden>‘예시’ 표시가 붙은 서버와 대기 항목은 샘플입니다. 편집하거나 삭제해서 실제 서버로 바꿔 주세요.</p>
+ </section>
+
+<style>
+.qbox{background:var(--panel);border-radius:14px;padding:16px;border-top:6px solid var(--q)}
+.qform{display:grid;gap:10px;margin-bottom:16px}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+label{display:grid;gap:4px;font-size:14px;font-weight:700;color:var(--mute)}
+input,select{min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.qi{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;background:var(--bg);border-radius:10px;padding:12px}
+.num{grid-row:span 2;width:34px;height:34px;border-radius:50%;background:var(--q);color:#fff;display:grid;place-items:center;font-family:Figtree;font-weight:800}
+.qi .t{font-weight:700;overflow-wrap:anywhere}
+.qi .m{font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.qi .acts{grid-column:1/-1}
+</style>
+ <aside>
+  <div class="head"><h2>대기 리스트</h2></div>
+  <div class="qbox">
+   <form class="qform" id="qform">
+    <div class="row2">
+     <label>이름<input id="qName" required maxlength="30" autocomplete="name"></label>
+     <label>예상 시간<select id="qHours"><option value="1">1시간</option><option value="2">2시간</option><option value="4" selected>4시간</option><option value="8">8시간</option><option value="12">12시간</option><option value="24">하루</option><option value="72">3일</option></select></label>
+    </div>
+    <label>원하는 서버<select id="qTarget"></select></label>
+    <label>작업 내용<input id="qTask" maxlength="80" placeholder="예: LLM 파인튜닝, 실험 3번"></label>
+    <button class="btn pri" type="submit">대기 등록</button>
+   </form>
+   <ol id="queue"></ol>
+  </div>
+ </aside>
+</div></main>
+
+<style>
+dialog{border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0006}
+dialog::backdrop{background:#0008}
+dialog form{display:grid;gap:12px;padding:20px}
+dialog h3{margin:0;font-size:22px;font-family:Figtree,"Noto Sans KR"}
+.dacts{display:flex;justify-content:end;gap:8px;flex-wrap:wrap}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:700;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .2s}
+.toast.on{opacity:1}
+</style>
+<dialog id="dlg"><form method="dialog" id="dform">
+ <h3 id="dTitle"></h3>
+ <div id="dBody" style="display:grid;gap:12px"></div>
+ <div class="dacts"><button class="btn ghost" value="cancel" formnovalidate>취소</button><button class="btn pri" value="ok" id="dOk">확인</button></div>
+</form></dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script type="module">
+/* ====== Firebase 설정: 콘솔에서 받은 firebaseConfig 값으로 아래를 바꿔 주세요 ====== */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCeOzOD23hI2_3Jjv2jGNUzDE-42zx-ab8",
+  authDomain: "cbnudmserver.firebaseapp.com",
+  projectId: "cbnudmserver",
+  storageBucket: "cbnudmserver.firebasestorage.app",
+  messagingSenderId: "445070616047",
+  appId: "1:445070616047:web:d547f2eb9f1c566439c21a"
+};
+/* ================================================================================ */
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import * as fs from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ST={free:{t:'비어있음',c:'var(--free)'},busy:{t:'사용 중',c:'var(--busy)'},maint:{t:'점검 중',c:'var(--maint)'}};
+let servers=[],queue=[],db=null,live=false,canWrite=true;
+let me='';try{me=localStorage.getItem('srv-name')||''}catch(e){}
+$('qName').value=me;
+const remember=n=>{me=n;try{localStorage.setItem('srv-name',n)}catch(e){}};
+
+const hm=t=>{const d=new Date(t);return d.toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})};
+const dur=ms=>{const m=Math.max(0,Math.round(ms/60000));if(m<60)return m+'분';const h=Math.floor(m/60);if(h<24)return h+'시간'+(m%60?' '+m%60+'분':'');return Math.floor(h/24)+'일 '+(h%24)+'시간'};
+const hrsLabel=h=>h>=24?(h/24)+'일':h+'시간';
+const nameOf=id=>servers.find(s=>s.id===id)?.name||'';
+
+function nextFor(sid){return queue.find(q=>q.target===sid)||queue.find(q=>!q.target)}
+
+function render(){
+ const n={free:0,busy:0,maint:0};servers.forEach(s=>n[s.status]=(n[s.status]||0)+1);
+ $('stats').innerHTML=[['free',n.free],['busy',n.busy],['maint',n.maint]].map(([k,v])=>`<span class="stat"><span class="dot" style="background:${ST[k].c}"></span>${ST[k].t} <b>${v}</b></span>`).join('')+`<span class="stat"><span class="dot" style="background:var(--q)"></span>대기 <b>${queue.length}</b></span>`;
+ $('metro').innerHTML=servers.length?servers.map(s=>`<button class="stn" style="--c:${ST[s.status].c}" data-jump="${esc(s.id)}"><i></i><strong>${esc(s.name)}</strong><small>${s.status==='busy'?esc(s.user||'사용 중'):ST[s.status].t}</small></button>`).join(''):'<div class="empty">아직 등록된 서버가 없습니다.</div>';
+ const now=Date.now();
+ $('servers').innerHTML=servers.length?servers.map(s=>{
+  const st=ST[s.status];let body='';
+  if(s.status==='busy'){
+   const late=s.until&&s.until<now;
+   body=`<div class="who"><b>${esc(s.user||'이름 없음')}</b>${s.task?' · '+esc(s.task):''}</div>
+   <div class="time">${hm(s.since)}부터 · ${dur(now-s.since)}째<br>${s.until?(late?`<span class="late">종료 예정 ${hm(s.until)} (${dur(now-s.until)} 초과)</span>`:`종료 예정 ${hm(s.until)} · ${dur(s.until-now)} 남음`):'종료 시간 미정'}</div>`;
+  }else if(s.status==='maint'){body=`<div class="who">${s.task?esc(s.task):'점검 중입니다'}</div>`}
+  else{body=`<div class="who">지금 바로 사용할 수 있어요</div>`}
+  const nx=nextFor(s.id);
+  const nxt=nx&&s.status!=='maint'?`<div class="next">다음 차례: ${esc(nx.name)}${nx.target?'':' (아무 서버)'}</div>`:'';
+  const a=s.status==='free'?`<button class="btn go" data-a="start" data-id="${esc(s.id)}">사용 시작</button><button class="btn" data-a="maint" data-id="${esc(s.id)}">점검</button>`
+   :s.status==='busy'?`<button class="btn stop" data-a="end" data-id="${esc(s.id)}">사용 종료</button><button class="btn" data-a="extend" data-id="${esc(s.id)}">+1시간</button>`
+   :`<button class="btn go" data-a="end" data-id="${esc(s.id)}">점검 완료</button>`;
+  return `<article class="card" id="srv-${esc(s.id)}" style="--c:${st.c}"><div class="ch"><div><h3>${esc(s.name)}${s.sample?'<span class="tag">예시</span>':''}</h3><p class="spec">${esc(s.spec||'')}</p></div><span class="pill ${s.status}">${st.t}</span></div>${body}${nxt}<div class="acts">${canWrite?a+`<button class="btn ghost" data-a="edit" data-id="${esc(s.id)}">편집</button>`:''}</div></article>`;
+ }).join(''):'<div class="empty">오른쪽 위 ‘서버 추가’로 첫 서버를 등록하세요.</div>';
+ const cur=$('qTarget').value;
+ $('qTarget').innerHTML='<option value="">아무 서버나</option>'+servers.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
+ $('qTarget').value=servers.some(s=>s.id===cur)?cur:'';
+ $('queue').innerHTML=queue.length?queue.map((q,i)=>{
+  const tgt=q.target?servers.find(s=>s.id===q.target):null;
+  const ready=tgt?tgt.status==='free':servers.some(s=>s.status==='free');
+  return `<li class="qi"><span class="num">${i+1}</span><span class="t">${esc(q.name)}${q.sample?'<span class="tag">예시</span>':''}</span><span class="m">${esc(tgt?tgt.name:'아무 서버')} · ${hrsLabel(q.hours||1)}${q.task?' · '+esc(q.task):''} · ${hm(q.at)} 등록</span>${canWrite?`<div class="acts">${ready?`<button class="btn go" data-a="qstart" data-id="${esc(q.id)}">지금 시작</button>`:''}<button class="btn ghost" data-a="qdel" data-id="${esc(q.id)}">취소</button></div>`:''}</li>`;
+ }).join(''):'<li class="empty">대기 중인 사람이 없습니다.</li>';
+ $('sampleNote').hidden=![...servers,...queue].some(x=>x.sample);
+ $('qform').querySelector('button').disabled=!canWrite;
+}
+
+/* ---------- data layer ---------- */
+const local={servers:new Map(),queue:new Map()};
+async function put(col,id,data){if(db){await fs.setDoc(fs.doc(db,col,id),data)}else{local[col].set(id,data);sync()}}
+async function patch(col,id,data){if(db){await fs.updateDoc(fs.doc(db,col,id),data)}else{local[col].set(id,{...local[col].get(id),...data});sync()}}
+async function del(col,id){if(db){await fs.deleteDoc(fs.doc(db,col,id))}else{local[col].delete(id);sync()}}
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+function sync(){
+ servers=[...local.servers].map(([id,d])=>({id,...d})).sort((a,b)=>(a.order||0)-(b.order||0));
+ queue=[...local.queue].map(([id,d])=>({id,...d})).sort((a,b)=>(a.at||0)-(b.at||0));render();
+}
+async function safe(fn){try{await fn()}catch(e){console.error(e);toast(e&&e.code==='permission-denied'?'저장이 거부됐습니다 (Firestore 규칙 확인)':'저장하지 못했습니다. 잠시 후 다시 시도해 주세요')}}
+
+/* ---------- dialog ---------- */
+let dRes=null;
+function ask(title,html,ok='확인'){
+ $('dTitle').textContent=title;$('dBody').innerHTML=html;$('dOk').textContent=ok;
+ $('dlg').showModal();setTimeout(()=>$('dBody').querySelector('input')?.focus(),30);
+ return new Promise(r=>dRes=r);
+}
+$('dlg').addEventListener('close',()=>{const v=$('dlg').returnValue==='ok';const f={};$('dBody').querySelectorAll('[name]').forEach(el=>f[el.name]=el.value.trim());dRes&&dRes(v?f:null);dRes=null;$('dlg').returnValue=''});
+let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3200)}
+
+const hoursSel=(v=4)=>`<label>예상 사용 시간<select name="hours">${[[1,'1시간'],[2,'2시간'],[4,'4시간'],[8,'8시간'],[12,'12시간'],[24,'하루'],[72,'3일'],[0,'미정']].map(([h,l])=>`<option value="${h}"${h==v?' selected':''}>${l}</option>`).join('')}</select></label>`;
+
+async function startOn(s,pre={}){
+ const f=pre.name?pre:await ask(`${s.name} 사용 시작`,`<label>이름<input name="name" required maxlength="30" value="${esc(me)}"></label><label>작업 내용<input name="task" maxlength="80" placeholder="선택"></label>${hoursSel()}`,'사용 시작');
+ if(!f||!f.name)return;remember(f.name);
+ const h=+f.hours||0,now=Date.now();
+ await safe(()=>patch('servers',s.id,{status:'busy',user:f.name,task:f.task||'',since:now,until:h?now+h*3600000:null}));
+}
+
+document.addEventListener('click',async e=>{
+ const j=e.target.closest('[data-jump]');
+ if(j){const c=$('srv-'+j.dataset.jump);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),1400)}return}
+ const b=e.target.closest('[data-a]');if(!b)return;
+ const id=b.dataset.id,a=b.dataset.a,s=servers.find(x=>x.id===id);
+ if(a==='start'&&s)return startOn(s);
+ if(a==='end'&&s){
+  await safe(()=>patch('servers',id,{status:'free',user:'',task:'',since:null,until:null}));
+  const nx=nextFor(id);if(nx)toast(`${s.name}이(가) 비었습니다 · 다음 차례: ${nx.name}`);return;
+ }
+ if(a==='extend'&&s){const base=Math.max(s.until||Date.now(),Date.now());return safe(()=>patch('servers',id,{until:base+3600000}))}
+ if(a==='maint'&&s){const f=await ask(`${s.name} 점검`,`<label>점검 사유<input name="task" maxlength="80" placeholder="예: 드라이버 업데이트"></label>`,'점검으로 전환');if(f)safe(()=>patch('servers',id,{status:'maint',user:'',task:f.task||'',since:Date.now(),until:null}));return}
+ if(a==='edit'&&s){
+  const f=await ask('서버 편집',`<label>서버 이름<input name="name" required maxlength="30" value="${esc(s.name)}"></label><label>사양 / 메모<input name="spec" maxlength="80" value="${esc(s.spec||'')}"></label><label>삭제하려면 ‘삭제’ 입력<input name="kill" maxlength="4" placeholder="비워 두면 저장만 합니다"></label>`,'저장');
+  if(!f)return;
+  if(f.kill==='삭제'){await safe(()=>del('servers',id));toast(`${s.name}을(를) 삭제했습니다`);return}
+  if(f.name)safe(()=>patch('servers',id,{name:f.name,spec:f.spec,sample:false}));return;
+ }
+ const q=queue.find(x=>x.id===id);
+ if(a==='qdel'&&q)return safe(()=>del('queue',id));
+ if(a==='qstart'&&q){
+  const s2=q.target?servers.find(x=>x.id===q.target&&x.status==='free'):servers.find(x=>x.status==='free');
+  if(!s2)return toast('비어 있는 서버가 없습니다');
+  await startOn(s2,{name:q.name,task:q.task,hours:q.hours});await safe(()=>del('queue',id));toast(`${q.name} → ${s2.name} 사용 시작`);
+ }
+});
+
+$('addSrv').addEventListener('click',async()=>{
+ if(!canWrite)return toast('이 페이지를 수정할 권한이 없습니다');
+ const f=await ask('서버 추가',`<label>서버 이름<input name="name" required maxlength="30" placeholder="예: GPU-05"></label><label>사양 / 메모<input name="spec" maxlength="80" placeholder="예: A100 80GB × 4"></label>`,'추가');
+ if(!f||!f.name)return;
+ const order=Math.max(0,...servers.map(s=>s.order||0))+1;
+ safe(()=>put('servers',newId(),{name:f.name,spec:f.spec||'',status:'free',user:'',task:'',since:null,until:null,order}));
+});
+
+$('qform').addEventListener('submit',e=>{
+ e.preventDefault();const name=$('qName').value.trim();if(!name)return;remember(name);
+ const d={name,target:$('qTarget').value,task:$('qTask').value.trim(),hours:+$('qHours').value,at:Date.now()};
+ safe(()=>put('queue',newId(),d));$('qTask').value='';toast(`${name} 님이 대기 ${queue.length+1}번으로 등록됐습니다`);
+});
+
+setInterval(render,60000);
+
+/* ---------- connect ---------- */
+render();
+const timer=setTimeout(()=>{if(!live)$('sync').textContent='공유 데이터에 연결하지 못했습니다. 연결되면 자동으로 갱신됩니다.'},10000);
+(async()=>{
+ const configured=FIREBASE_CONFIG.apiKey&&!FIREBASE_CONFIG.apiKey.startsWith('여기에');
+ if(configured){try{const app=initializeApp(FIREBASE_CONFIG);db=fs.getFirestore(app)}catch(e){console.error(e);db=null}}
+ if(!db){clearTimeout(timer);$('sync').textContent=configured?'Firebase에 연결하지 못했습니다 · 설정값을 확인해 주세요':'미리보기 모드 · Firebase 설정 전이라 변경 사항은 이 화면에만 남습니다';
+  const n=Date.now();
+  [['GPU-01','A100 80GB × 4','busy','민지','LLM 파인튜닝',n-7.5e6,n+6.9e6],['GPU-02','A100 80GB × 4','free'],['GPU-03','RTX 4090 × 2','busy','준호','이미지 증강 실험',n-1.2e7,n-1.8e6],['GPU-04','V100 32GB × 8','maint','','CUDA 드라이버 업데이트']].forEach(([name,spec,status,user='',task='',since=null,until=null],i)=>local.servers.set('s'+i,{name,spec,status,user,task,since,until,order:i,sample:true}));
+  local.queue.set('q0',{name:'서연',target:'s0',task:'추론 벤치마크',hours:4,at:n-3.6e6,sample:true});
+  local.queue.set('q1',{name:'도윤',target:'',task:'데이터 전처리',hours:2,at:n-1.2e6,sample:true});
+  sync();return}
+ const done=()=>{clearTimeout(timer);live=true;$('sync').textContent='실시간 공유 중 · 모두에게 같은 화면이 보입니다'};
+ const fail=e=>{console.error(e);clearTimeout(timer);$('sync').textContent=e&&e.code==='permission-denied'?'읽기 권한이 없습니다 · Firestore 규칙을 확인해 주세요':'공유 데이터 연결이 끊겼습니다'};
+ fs.onSnapshot(fs.query(fs.collection(db,'servers'),fs.orderBy('order')),snap=>{servers=snap.docs.map(d=>({id:d.id,...d.data()}));if(!snap.metadata.fromCache)done();render()},fail);
+ fs.onSnapshot(fs.query(fs.collection(db,'queue'),fs.orderBy('at')),snap=>{queue=snap.docs.map(d=>({id:d.id,...d.data()}));render()},fail);
+})();
+}
+</script>
+</body>
+</html>
