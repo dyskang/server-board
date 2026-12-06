@@ -144,7 +144,7 @@ ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
     </div>
     <div class="row2">
      <label>원하는 서버<select id="qTarget"></select></label>
-     <label>GPU 장수<select id="qCount"><option value="1" selected>1장</option><option value="2">2장</option><option value="3">3장</option><option value="4">4장</option><option value="5">5장</option><option value="6">6장</option><option value="7">7장</option><option value="8">8장</option></select></label>
+     <label>GPU 장수<select id="qCount"><option value="1" selected>1장</option><option value="2">2장</option><option value="3">3장</option><option value="4">4장</option><option value="5">5장</option><option value="6">6장</option><option value="7">7장</option><option value="8">8장</option></select><small id="qCountHint" style="font-weight:500;font-size:12px"></small></label>
     </div>
     <label>작업 내용<input id="qTask" maxlength="80" placeholder="예: LLM 파인튜닝, 실험 3번"></label>
     <button class="btn pri" type="submit">대기 등록</button>
@@ -274,6 +274,7 @@ function render(){
  const cur=$('qTarget').value;
  $('qTarget').innerHTML='<option value="">아무 서버나</option>'+servers.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}${isGpu(s)?` (GPU ${s.gpus}장)`:''}</option>`).join('');
  $('qTarget').value=servers.some(s=>s.id===cur)?cur:'';
+ syncCount();
  $('queue').innerHTML=queue.length?queue.map((q,i)=>{
   const tgt=q.target?servers.find(s=>s.id===q.target):null;
   const ready=!!fitFor(q);
@@ -284,6 +285,19 @@ function render(){
  $('addSrv').hidden=!isAdmin;
  if(!$('qName').value)$('qName').value=me||(authUser&&authUser.displayName)||'';
 }
+
+/* 대기 등록의 GPU 장수: 고른 서버의 GPU 개수까지만 선택 가능 */
+function syncCount(){
+ const sel=$('qCount'),t=servers.find(s=>s.id===$('qTarget').value);
+ /* 아무 서버나: 통째 서버 1대 또는 GPU 1장 중 먼저 비는 쪽 → 1장 고정 */
+ const max=t&&isGpu(t)?Math.max(1,t.gpus|0):1;
+ const prev=Math.min(+sel.value||1,max);
+ if(sel.options.length!==max)sel.innerHTML=Array.from({length:max},(_,i)=>`<option value="${i+1}">${i+1}장</option>`).join('');
+ sel.value=String(prev);sel.disabled=max<=1;
+ sel.title=!t?'아무 서버나: 비어 있는 서버 1대 또는 GPU 1장을 배정받아요. 2장 이상은 서버를 직접 골라 주세요':!isGpu(t)?'서버 통째로 예약하는 서버예요':'';
+ const h=$('qCountHint');if(h)h.textContent=!t?'아무 서버나 → 빈 서버 1대 또는 GPU 1장 배정':'';
+}
+$('qTarget').addEventListener('change',syncCount);
 
 /* ---------- data layer ---------- */
 const local={servers:new Map(),queue:new Map(),gpus:new Map()};
