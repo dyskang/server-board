@@ -267,7 +267,7 @@ function render(){
   }
   const nx=nextFor(s.id);
   const nxt=nx&&s.status!=='maint'?`<div class="next">다음 차례: ${esc(nx.name)}${nx.target?'':' (아무 서버)'}${(nx.count|0)>1?` · GPU ${nx.count}장`:''}</div>`:'';
-  const spec=[s.spec,isGpu(s)?`GPU 단위 예약 · ${s.gpus}장`:''].filter(Boolean).map(esc).join(' · ');
+  const spec=[s.gpuModel?`${s.gpuModel} × ${gcount(s)}`:'',s.spec,isGpu(s)?'GPU 1장씩 예약':''].filter(Boolean).map(esc).join(' · ');
   return `<article class="card" id="srv-${I}" style="--c:${st.c}"><div class="ch"><div><h3>${esc(s.name)}</h3><p class="spec">${spec}</p></div><span class="pill ${k==='part'?'busy':k}">${st.t}</span></div>${ips}${body}${nxt}<div class="acts">${a}${isAdmin?`<button class="btn ghost" data-a="edit" data-id="${I}">편집</button>`:''}</div></article>`;
  }).join(''):`<div class="empty">${isAdmin?'오른쪽 위 ‘서버 추가’로 첫 서버를 등록하세요.':'아직 등록된 서버가 없습니다. 관리자가 서버를 추가하면 여기에 표시됩니다.'}</div>`;
 
@@ -318,12 +318,14 @@ $('dlg').addEventListener('close',()=>{
 let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),3200)}
 
 const hoursSel=(v=STEP)=>`<label>예상 사용 시간 (6시간 단위, 최대 3일)<select name="hours">${HOPTS.map(([h,l])=>`<option value="${h}"${h==v?' selected':''}>${l}</option>`).join('')}</select></label>`;
-const srvFields=(s={})=>`<label>서버 이름<input name="name" required maxlength="30" value="${esc(s.name||'')}" placeholder="예: GPU-05"></label>
-<label>사양 / 메모<input name="spec" maxlength="80" value="${esc(s.spec||'')}" placeholder="예: RTX PRO 6000 × 2"></label>
+const gcount=s=>Math.max(1,Math.min(8,(s.gpuCount|0)||(s.gpus|0)||1));
+const srvFields=(s={})=>`<label>서버 이름<input name="name" required maxlength="30" value="${esc(s.name||'')}" placeholder="예: dms1"></label>
+<div class="row2"><label>GPU 모델<input name="gpuModel" required maxlength="40" value="${esc(s.gpuModel||'')}" placeholder="예: RTX PRO 6000"></label>
+<label>GPU 개수<select name="gpuCount">${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}"${n==gcount(s)?' selected':''}>${n}장</option>`).join('')}</select></label></div>
+<label>예약 방식<select name="mode"><option value="server"${isGpu(s)?'':' selected'}>서버 통째로 예약</option><option value="gpu"${isGpu(s)?' selected':''}>GPU 1장씩 예약 (GPU 개수만큼 칸 생성)</option></select></label>
 <div class="row2"><label>내부 IP<input name="ipIn" maxlength="64" value="${esc(s.ipIn||'')}" placeholder="예: 192.168.0.11" inputmode="url"></label>
 <label>외부 IP<input name="ipOut" maxlength="64" value="${esc(s.ipOut||'')}" placeholder="예: 203.0.113.5" inputmode="url"></label></div>
-<div class="row2"><label>예약 방식<select name="mode"><option value="server"${isGpu(s)?'':' selected'}>서버 통째</option><option value="gpu"${isGpu(s)?' selected':''}>GPU 단위</option></select></label>
-<label>GPU 수 (GPU 단위일 때)<select name="gpus">${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}"${n==((s.gpus|0)||2)?' selected':''}>${n}장</option>`).join('')}</select></label></div>`;
+<label>메모 (선택)<input name="spec" maxlength="80" value="${esc(s.spec||'')}" placeholder="예: CPU 64코어 · RAM 512GB"></label>`;
 const useFields=(dn,hours)=>`<label>이름<input name="name" required maxlength="30" value="${esc(dn)}"></label><label>작업 내용<input name="task" maxlength="80" placeholder="선택"></label>${hoursSel(hours)}`;
 const useData=(f,uid)=>{const h=Math.min(Math.max(+f.hours||STEP,1),MAXH),now=Date.now();return {status:'busy',user:f.name,uid,task:f.task||'',since:now,until:now+h*3600000}};
 const FREE={status:'free',user:'',uid:'',task:'',since:null,until:null};
@@ -355,8 +357,8 @@ async function gpuStart(s,pre){
 }
 /* 관리자: 예약 방식/GPU 수 저장 — GPU 칸 문서를 맞춰 만들고 지움 */
 async function saveServer(id,f,isNew,old){
- const mode=f.mode==='gpu'?'gpu':'server',n=mode==='gpu'?Math.max(1,Math.min(8,+f.gpus||1)):0;
- const base={name:f.name,spec:f.spec||'',ipIn:f.ipIn||'',ipOut:f.ipOut||'',mode,gpus:n};
+ const gc=Math.max(1,Math.min(8,+f.gpuCount||1)),mode=f.mode==='gpu'?'gpu':'server',n=mode==='gpu'?gc:0;
+ const base={name:f.name,gpuModel:f.gpuModel||'',gpuCount:gc,spec:f.spec||'',ipIn:f.ipIn||'',ipOut:f.ipOut||'',mode,gpus:n};
  const ops=[];
  if(isNew)ops.push(['set','servers',id,{...base,...FREE,order:Math.max(0,...servers.map(s=>s.order||0))+1}]);
  else{
@@ -464,11 +466,11 @@ if(auth){
  preview=true;isAdmin=true;
  $('sync').textContent=configured?'Firebase에 연결하지 못했습니다 · 설정값을 확인해 주세요':'미리보기 모드 · Firebase 설정 전이라 변경 사항은 이 화면에만 남습니다';
  const n=Date.now(),F={...FREE};
- local.servers.set('s0',{name:'dms1',spec:'RTX PRO 6000 × 2',ipIn:'192.168.0.11',ipOut:'203.0.113.11',mode:'gpu',gpus:2,...F,order:0});
+ local.servers.set('s0',{name:'dms1',gpuModel:'RTX PRO 6000',gpuCount:2,spec:'',ipIn:'192.168.0.11',ipOut:'203.0.113.11',mode:'gpu',gpus:2,...F,order:0});
  local.gpus.set('s0_0',{server:'s0',idx:0,status:'busy',user:'민지',uid:'other',task:'LLM 파인튜닝',since:n-7.2e6,until:n+1.44e7});
  local.gpus.set('s0_1',{server:'s0',idx:1,...F});
- local.servers.set('s1',{name:'dms2',spec:'RTX 5090 × 1',ipIn:'192.168.0.12',ipOut:'',mode:'server',gpus:0,status:'busy',user:'나',uid:'preview-me',task:'이미지 증강 실험',since:n-1.08e7,until:n+1.08e7,order:1});
- local.servers.set('s2',{name:'dms3',spec:'RTX 5090 × 1',ipIn:'192.168.0.13',ipOut:'',mode:'server',gpus:0,...F,order:2});
+ local.servers.set('s1',{name:'dms2',gpuModel:'RTX 5090',gpuCount:1,spec:'',ipIn:'192.168.0.12',ipOut:'',mode:'server',gpus:0,status:'busy',user:'나',uid:'preview-me',task:'이미지 증강 실험',since:n-1.08e7,until:n+1.08e7,order:1});
+ local.servers.set('s2',{name:'dms3',gpuModel:'RTX 5090',gpuCount:1,spec:'',ipIn:'192.168.0.13',ipOut:'',mode:'server',gpus:0,...F,order:2});
  local.queue.set('q0',{name:'서연',uid:'other2',target:'s0',count:2,task:'멀티 GPU 학습',hours:24,at:n-3.6e6});
  local.queue.set('q1',{name:'나',uid:'preview-me',target:'',count:1,task:'데이터 전처리',hours:6,at:n-1.2e6});
  sync();
