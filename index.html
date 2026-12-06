@@ -38,6 +38,7 @@ h1{font-size:clamp(30px,5vw,46px)}
 .metro{margin-top:28px;padding:8px 0 4px}
 .line{position:relative;display:flex;gap:0;min-width:max-content;padding:0 8px}
 .line::before{content:"";position:absolute;left:0;right:0;top:27px;height:10px;border-radius:5px;background:var(--track)}
+.line.none::before{display:none}
 .stn{position:relative;display:flex;flex-direction:column;align-items:center;width:120px;text-align:center;background:none;border:0;color:inherit;cursor:pointer;padding:0 4px}
 .stn i{display:block;width:44px;height:44px;margin-top:10px;border-radius:50%;background:var(--bg);border:9px solid var(--c);transition:transform .2s}
 .stn:hover i,.stn:focus-visible i{transform:scale(1.12)}
@@ -169,6 +170,7 @@ function nextFor(sid){return queue.find(q=>q.target===sid)||queue.find(q=>!q.tar
 function render(){
  const n={free:0,busy:0,maint:0};servers.forEach(s=>n[s.status]=(n[s.status]||0)+1);
  $('stats').innerHTML=[['free',n.free],['busy',n.busy],['maint',n.maint]].map(([k,v])=>`<span class="stat"><span class="dot" style="background:${ST[k].c}"></span>${ST[k].t} <b>${v}</b></span>`).join('')+`<span class="stat"><span class="dot" style="background:var(--q)"></span>대기 <b>${queue.length}</b></span>`;
+ $('metro').classList.toggle('none',!servers.length);
  $('metro').innerHTML=servers.length?servers.map(s=>`<button class="stn" style="--c:${ST[s.status].c}" data-jump="${esc(s.id)}"><i></i><strong>${esc(s.name)}</strong><small>${s.status==='busy'?esc(s.user||'사용 중'):ST[s.status].t}</small></button>`).join(''):'<div class="empty">아직 등록된 서버가 없습니다.</div>';
  const now=Date.now();
  $('servers').innerHTML=servers.length?servers.map(s=>{
