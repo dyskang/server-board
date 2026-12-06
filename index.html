@@ -87,7 +87,7 @@ h2{font-size:24px}
 </style>
 <main class="band"><div class="wrap main">
  <section>
-  <div class="head"><h2>서버 목록</h2><button class="btn" id="addSrv">＋ 서버 추가</button></div>
+  <div class="head"><h2>서버 목록</h2><button class="btn" id="addSrv" hidden>＋ 서버 추가</button></div>
   <div class="grid" id="servers"></div>
   <p class="note" id="sampleNote" hidden>‘예시’ 표시가 붙은 서버와 대기 항목은 샘플입니다. 편집하거나 삭제해서 실제 서버로 바꿔 주세요.</p>
  </section>
@@ -121,6 +121,9 @@ ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
   </div>
  </aside>
 </div></main>
+<footer class="band" style="padding-top:0"><div class="wrap" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;border-top:1px solid var(--line);padding-top:16px">
+ <button class="btn ghost" id="adminBtn" hidden>관리자 로그인</button><span class="note" id="adminInfo" style="margin:0"></span>
+</div></footer>
 
 <style>
 dialog{border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--ink);box-shadow:0 20px 60px #0006}
@@ -151,11 +154,12 @@ const FIREBASE_CONFIG = {
 /* ================================================================================ */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import * as fs from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ST={free:{t:'비어있음',c:'var(--free)'},busy:{t:'사용 중',c:'var(--busy)'},maint:{t:'점검 중',c:'var(--maint)'}};
-let servers=[],queue=[],db=null,live=false,canWrite=true;
+let servers=[],queue=[],db=null,live=false,canWrite=true,auth=null,isAdmin=false,authUser=null;
 let me='';try{me=localStorage.getItem('srv-name')||''}catch(e){}
 $('qName').value=me;
 const remember=n=>{me=n;try{localStorage.setItem('srv-name',n)}catch(e){}};
@@ -183,10 +187,11 @@ function render(){
   else{body=`<div class="who">지금 바로 사용할 수 있어요</div>`}
   const nx=nextFor(s.id);
   const nxt=nx&&s.status!=='maint'?`<div class="next">다음 차례: ${esc(nx.name)}${nx.target?'':' (아무 서버)'}</div>`:'';
-  const a=s.status==='free'?`<button class="btn go" data-a="start" data-id="${esc(s.id)}">사용 시작</button><button class="btn" data-a="maint" data-id="${esc(s.id)}">점검</button>`
-   :s.status==='busy'?`<button class="btn stop" data-a="end" data-id="${esc(s.id)}">사용 종료</button><button class="btn" data-a="extend" data-id="${esc(s.id)}">+1시간</button>`
-   :`<button class="btn go" data-a="end" data-id="${esc(s.id)}">점검 완료</button>`;
-  return `<article class="card" id="srv-${esc(s.id)}" style="--c:${st.c}"><div class="ch"><div><h3>${esc(s.name)}${s.sample?'<span class="tag">예시</span>':''}</h3><p class="spec">${esc(s.spec||'')}</p></div><span class="pill ${s.status}">${st.t}</span></div>${body}${nxt}<div class="acts">${canWrite?a+`<button class="btn ghost" data-a="edit" data-id="${esc(s.id)}">편집</button>`:''}</div></article>`;
+  const I=esc(s.id);
+  const a=s.status==='free'?`<button class="btn go" data-a="start" data-id="${I}">사용 시작</button>${isAdmin?`<button class="btn" data-a="maint" data-id="${I}">점검</button>`:''}`
+   :s.status==='busy'?`<button class="btn stop" data-a="end" data-id="${I}">사용 종료</button><button class="btn" data-a="extend" data-id="${I}">+1시간</button>`
+   :isAdmin?`<button class="btn go" data-a="end" data-id="${I}">점검 완료</button>`:'';
+  return `<article class="card" id="srv-${I}" style="--c:${st.c}"><div class="ch"><div><h3>${esc(s.name)}${s.sample?'<span class="tag">예시</span>':''}</h3><p class="spec">${esc(s.spec||'')}</p></div><span class="pill ${s.status}">${st.t}</span></div>${body}${nxt}<div class="acts">${a}${isAdmin?`<button class="btn ghost" data-a="edit" data-id="${I}">편집</button>`:''}</div></article>`;
  }).join(''):'<div class="empty">오른쪽 위 ‘서버 추가’로 첫 서버를 등록하세요.</div>';
  const cur=$('qTarget').value;
  $('qTarget').innerHTML='<option value="">아무 서버나</option>'+servers.map(s=>`<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('');
@@ -198,6 +203,10 @@ function render(){
  }).join(''):'<li class="empty">대기 중인 사람이 없습니다.</li>';
  $('sampleNote').hidden=![...servers,...queue].some(x=>x.sample);
  $('qform').querySelector('button').disabled=!canWrite;
+ $('addSrv').hidden=!isAdmin;
+ $('adminBtn').hidden=!auth;
+ $('adminBtn').textContent=authUser?'로그아웃':'관리자 로그인';
+ $('adminInfo').textContent=authUser?(isAdmin?`관리자로 로그인됨 · ${authUser.email}`:`${authUser.email} 은(는) 관리자로 등록되지 않은 계정입니다`):'';
 }
 
 /* ---------- data layer ---------- */
@@ -258,8 +267,14 @@ document.addEventListener('click',async e=>{
  }
 });
 
+$('adminBtn').addEventListener('click',async()=>{
+ if(!auth)return;
+ try{if(authUser)await signOut(auth);else await signInWithPopup(auth,new GoogleAuthProvider())}
+ catch(e){console.error(e);toast(e&&e.code==='auth/unauthorized-domain'?'Firebase 인증의 승인된 도메인에 이 사이트 주소를 추가해 주세요':'로그인하지 못했습니다')}
+});
+
 $('addSrv').addEventListener('click',async()=>{
- if(!canWrite)return toast('이 페이지를 수정할 권한이 없습니다');
+ if(!isAdmin)return toast('관리자만 서버를 추가할 수 있습니다');
  const f=await ask('서버 추가',`<label>서버 이름<input name="name" required maxlength="30" placeholder="예: GPU-05"></label><label>사양 / 메모<input name="spec" maxlength="80" placeholder="예: A100 80GB × 4"></label>`,'추가');
  if(!f||!f.name)return;
  const order=Math.max(0,...servers.map(s=>s.order||0))+1;
@@ -279,13 +294,18 @@ render();
 const timer=setTimeout(()=>{if(!live)$('sync').textContent='공유 데이터에 연결하지 못했습니다. 연결되면 자동으로 갱신됩니다.'},10000);
 (async()=>{
  const configured=FIREBASE_CONFIG.apiKey&&!FIREBASE_CONFIG.apiKey.startsWith('여기에');
- if(configured){try{const app=initializeApp(FIREBASE_CONFIG);db=fs.getFirestore(app)}catch(e){console.error(e);db=null}}
+ if(configured){try{const app=initializeApp(FIREBASE_CONFIG);db=fs.getFirestore(app);auth=getAuth(app)}catch(e){console.error(e);db=null}}
+ if(auth)onAuthStateChanged(auth,async u=>{
+  authUser=u;isAdmin=false;
+  if(u&&u.email){try{isAdmin=(await fs.getDoc(fs.doc(db,'admins',u.email))).exists()}catch(e){isAdmin=false}}
+  render();
+ });
  if(!db){clearTimeout(timer);$('sync').textContent=configured?'Firebase에 연결하지 못했습니다 · 설정값을 확인해 주세요':'미리보기 모드 · Firebase 설정 전이라 변경 사항은 이 화면에만 남습니다';
   const n=Date.now();
   [['GPU-01','A100 80GB × 4','busy','민지','LLM 파인튜닝',n-7.5e6,n+6.9e6],['GPU-02','A100 80GB × 4','free'],['GPU-03','RTX 4090 × 2','busy','준호','이미지 증강 실험',n-1.2e7,n-1.8e6],['GPU-04','V100 32GB × 8','maint','','CUDA 드라이버 업데이트']].forEach(([name,spec,status,user='',task='',since=null,until=null],i)=>local.servers.set('s'+i,{name,spec,status,user,task,since,until,order:i,sample:true}));
   local.queue.set('q0',{name:'서연',target:'s0',task:'추론 벤치마크',hours:4,at:n-3.6e6,sample:true});
   local.queue.set('q1',{name:'도윤',target:'',task:'데이터 전처리',hours:2,at:n-1.2e6,sample:true});
-  sync();return}
+  isAdmin=true;sync();return}
  const done=()=>{clearTimeout(timer);live=true;$('sync').textContent='실시간 공유 중 · 모두에게 같은 화면이 보입니다'};
  const fail=e=>{console.error(e);clearTimeout(timer);$('sync').textContent=e&&e.code==='permission-denied'?'읽기 권한이 없습니다 · Firestore 규칙을 확인해 주세요':'공유 데이터 연결이 끊겼습니다'};
  fs.onSnapshot(fs.query(fs.collection(db,'servers'),fs.orderBy('order')),snap=>{servers=snap.docs.map(d=>({id:d.id,...d.data()}));if(!snap.metadata.fromCache)done();render()},fail);
