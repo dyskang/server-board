@@ -212,6 +212,114 @@ dialog h3{margin:0;font-size:22px;font-family:Figtree,"Noto Sans KR"}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;font-weight:700;max-width:calc(100vw - 32px);opacity:0;pointer-events:none;transition:opacity .2s}
 .toast.on{opacity:1}
 </style>
+<style>
+#guide{width:min(720px,calc(100vw - 24px));max-height:calc(100vh - 32px);padding:0;overflow:auto}
+#guide .gh{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px 20px;background:var(--bg);border-bottom:1px solid var(--line);z-index:1}
+#guide .gh h3{margin:0;font-size:22px}
+#guide .gb{padding:4px 20px 24px;font-size:15px;line-height:1.65}
+#guide .gnav{display:flex;flex-wrap:wrap;gap:6px;padding:12px 0 4px}
+#guide .gnav a{font-size:13px;font-weight:700;color:var(--q);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:4px 10px}
+#guide h4{margin:22px 0 6px;font-size:17px;scroll-margin-top:72px}
+#guide ol,#guide ul{margin:0;padding-left:22px;list-style:revert;display:block}
+#guide li{margin:3px 0}
+#guide pre{margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--panel);overflow-x:auto;font-size:13px;line-height:1.5}
+#guide code{font-size:13px;background:var(--panel);border-radius:4px;padding:1px 5px}
+#guide pre code{background:none;padding:0}
+#guide .tip{margin:8px 0;padding:8px 12px;border-left:4px solid var(--q);background:var(--panel);border-radius:0 8px 8px 0;font-size:14px}
+#guide .warnbox{border-left-color:var(--busy)}
+#guide table{border-collapse:collapse;font-size:14px;margin:6px 0}
+#guide td{padding:4px 10px 4px 0;vertical-align:top}
+#guide .sw{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:4px}
+</style>
+<dialog id="guide" aria-labelledby="guideTitle">
+ <div class="gh"><h3 id="guideTitle">사용 안내</h3><button class="btn" type="button" data-a="guideclose">닫기</button></div>
+ <div class="gb">
+  <nav class="gnav">
+   <a href="#g-start">처음 시작</a><a href="#g-apply">신청하기</a><a href="#g-queue">대기·내 차례</a><a href="#g-end">연장·종료</a><a href="#g-gpu">DMS3 GPU 지정</a><a href="#g-slack">알림·슬랙</a><a href="#g-screen">화면 보는 법</a><a href="#g-help">문제가 생기면</a>
+  </nav>
+
+  <h4 id="g-start">1. 처음 시작하기</h4>
+  <ol>
+   <li>관리자에게 받은 초대 문구의 주소로 들어가 <b>Google 계정으로 로그인</b>을 눌러요.</li>
+   <li>반드시 <b>초대받은 이메일의 구글 계정</b>으로 로그인해야 해요.</li>
+   <li>"등록되지 않은 계정입니다"가 나오면, 화면에 표시된 이메일을 관리자에게 알려 주세요.</li>
+  </ol>
+
+  <h4 id="g-apply">2. 서버 신청하기</h4>
+  <ol>
+   <li>오른쪽 <b>사용 신청 · 대기</b>에서 이름, <b>원하는 서버</b>, 예상 시간을 고르고 작업 내용을 적어요.</li>
+   <li>GPU 1장씩 예약하는 서버(DMS3)는 <b>GPU 장수</b>도 골라요.</li>
+   <li>버튼이 저절로 바뀌어요.
+    <ul>
+     <li>서버가 비어 있으면 초록 <b>바로 사용 시작</b></li>
+     <li>사용 중이거나 먼저 기다리는 사람이 있으면 파란 <b>대기 등록</b></li>
+    </ul>
+   </li>
+   <li>서버 카드의 <b>사용 시작</b> 버튼으로 바로 신청해도 돼요.</li>
+  </ol>
+  <div class="tip">예상 시간은 6시간 단위로, <b>최대 3일</b>까지 고를 수 있어요. 한 사람이 동시에 쓸 수 있는 서버는 <b>한 대</b>예요.</div>
+
+  <h4 id="g-queue">3. 대기와 내 차례</h4>
+  <ul>
+   <li>대기 목록에서 내 항목에는 <b>나</b> 표시가 붙어요. 필요 없어지면 <b>취소</b>를 눌러 주세요.</li>
+   <li>내 차례가 되면 내 항목에 초록 <b>지금 시작</b> 버튼이 생겨요. 슬랙 채널에도 "이제 비었어요 · 다음 차례"가 올라와요.</li>
+   <li>다른 서버를 쓰는 중에도 대기는 걸 수 있어요. 그 서버를 <b>종료한 뒤에</b> 시작할 수 있고, 그동안 다른 사람이 빈 서버를 먼저 쓸 수 있어요.</li>
+  </ul>
+
+  <h4 id="g-end">4. 연장과 종료</h4>
+  <ul>
+   <li>다 쓰면 꼭 <b>사용 종료</b>를 눌러 주세요. 다음 사람에게 바로 알림이 가요.</li>
+   <li>시간이 더 필요하면 <b>연장 (1회)</b>을 눌러요. <b>한 번만</b>, 최대 3일까지 늘릴 수 있어요.</li>
+   <li>종료 예정 시간에서 <b>6시간이 더 지나면 자동으로 종료</b>되고 기록에 남아요.</li>
+  </ul>
+  <div class="tip warnbox">사이트에서 종료해도 서버에서 돌던 프로그램은 꺼지지 않아요. 실험 프로그램은 직접 정리해 주세요.</div>
+
+  <h4 id="g-gpu">5. DMS3에서 GPU 지정하기</h4>
+  <p>DMS3는 GPU를 1장씩 나눠 써요. 실험을 돌릴 때는 <b>반드시 예약한 GPU 번호만</b> 쓰도록 지정해야 해요. 사용을 시작하면 사이트가 쓸 값을 알려 줘요.</p>
+<pre><code># 처음 한 번: 번호 순서를 nvidia-smi와 맞추기 (~/.bashrc에 넣어 두면 편해요)
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+
+# GPU 1을 예약했다면
+CUDA_VISIBLE_DEVICES=1 python train.py
+
+# 두 장 모두 예약했다면
+CUDA_VISIBLE_DEVICES=0,1 python train.py
+
+# 도커로 돌린다면
+docker run --gpus '"device=1"' ...</code></pre>
+  <ul>
+   <li>지정하면 프로그램 안에서는 그 GPU가 <code>cuda:0</code>으로 보여요. 코드에는 <code>cuda:0</code>을 두고, 실행할 때 번호만 바꾸세요.</li>
+   <li>실행 후 <code>nvidia-smi</code>를 보면, 내 프로세스가 예약한 GPU에만 있어야 해요.</li>
+   <li>번호를 잘못 지정하면 카드에 빨간 <b>예약 없이 사용 중</b> 경고가 떠요.</li>
+  </ul>
+
+  <h4 id="g-slack">6. 알림 받기와 슬랙</h4>
+  <ul>
+   <li>슬랙 <b>#server-board</b> 채널에 사용 시작·종료, 대기 등록, 다음 차례 소식이 자동으로 올라와요. 채널 알림을 켜 두세요.</li>
+   <li>슬랙 아무 곳에서나 <code>/server</code>를 입력하면 지금 현황이 나에게만 보여요. <code>/server 공유</code>는 그 채널에 공유해요.</li>
+   <li>사이트 오른쪽 위 <b>알림 켜기</b>를 누르면, 사이트를 열어 둔 동안 내 차례·종료 3시간 전 알림을 브라우저로 받아요.</li>
+  </ul>
+
+  <h4 id="g-screen">7. 화면 보는 법</h4>
+  <table>
+   <tr><td><span class="sw" style="background:var(--free)"></span>초록</td><td>비어 있음 · 바로 사용 가능</td></tr>
+   <tr><td><span class="sw" style="background:var(--busy)"></span>빨강</td><td>사용 중 (GPU 서버는 일부만 쓰면 '일부 사용')</td></tr>
+   <tr><td><span class="sw" style="background:var(--maint)"></span>노랑</td><td>점검 중 · 사용 불가</td></tr>
+   <tr><td><span class="sw" style="background:var(--svc)"></span>보라</td><td>상시 서비스 (예: 모델 API 서버) · 예약 대상 아님</td></tr>
+  </table>
+  <ul>
+   <li><b>연산 %</b>는 GPU가 계산하는 정도, <b>메모리 GB</b>는 GPU 메모리 사용량이에요. 2분마다 갱신돼요.</li>
+   <li>IP 칩을 누르면 <code>IP:포트</code>가 복사돼요.</li>
+  </ul>
+
+  <h4 id="g-help">8. 문제가 생기면</h4>
+  <ul>
+   <li>화면이 이상하거나 버튼이 안 맞으면 먼저 <b>Ctrl+Shift+R</b>(맥은 Cmd+Shift+R)로 새로고침해 보세요.</li>
+   <li>"권한이 없습니다"는 남의 예약을 바꾸려 할 때 나와요. 내 것인데도 나오면 관리자에게 알려 주세요.</li>
+   <li>서버를 오래 쓰거나 예외가 필요하면 관리자와 먼저 이야기해 주세요.</li>
+  </ul>
+ </div>
+</dialog>
 <dialog id="dlg"><form method="dialog" id="dform">
  <h3 id="dTitle"></h3>
  <div id="dBody" style="display:grid;gap:12px"></div>
@@ -303,12 +411,12 @@ function render(){
  if(gate){
   $('gateMsg').innerHTML=!authUser?'<b>로그인이 필요합니다.</b> 서버 현황과 대기 리스트는 등록된 멤버만 볼 수 있어요.'
    :`<b>등록되지 않은 계정입니다.</b> 관리자에게 이 이메일을 멤버로 등록해 달라고 요청해 주세요.<br><code>${esc(authUser.email||'')}</code>`;
-  $('gateBtn').innerHTML=!authUser?'<button class="btn pri" data-a="login">Google 계정으로 로그인</button>':'<button class="btn" data-a="logout">다른 계정으로 로그인</button>';
+  $('gateBtn').innerHTML=(!authUser?'<button class="btn pri" data-a="login">Google 계정으로 로그인</button>':'<button class="btn" data-a="logout">다른 계정으로 로그인</button>')+' <button class="btn ghost" data-a="guide">사용 안내 보기</button>';
  }
  $('gate').hidden=!gate;$('main').hidden=gate;$('metroWrap').hidden=gate;$('stats').hidden=gate;
- $('acct').innerHTML=preview?'<span>미리보기 모드</span>'
+ $('acct').innerHTML='<button class="btn ghost" data-a="guide">사용 안내</button>'+(preview?'<span>미리보기 모드</span>'
   :!auth?'':authUser?`${notiBtn()}<b>${esc(authUser.displayName||authUser.email)}</b>${isAdmin?'<span class="badge">관리자</span>':''}<button class="btn ghost" data-a="logout">로그아웃</button>`
-  :`<button class="btn" data-a="login">로그인</button>`;
+  :`<button class="btn" data-a="login">로그인</button>`);
  if(gate){$('sync').textContent=authUser?'멤버 등록 후 이용할 수 있습니다':'로그인 후 이용할 수 있습니다';return}
 
  const cnt={free:0,busy:0,maint:0};servers.forEach(s=>{const k=stateOf(s);cnt[k==='part'?'free':k==='svc'?'busy':k]++});
@@ -545,6 +653,13 @@ async function login(){
 /* 1회 연장: 현재 종료 예정(이미 지났으면 지금)부터 최대 3일 추가 */
 const extendData=(x,h)=>{const base=Math.max(x.until||Date.now(),Date.now());return {until:Math.min(base+Math.min(h,MAXH)*3600000,x.since+2*MAXMS),ext:1}};
 
+/* ---------- 사용 안내 (#guide 주소로 바로 열림) ---------- */
+function openGuide(){const d=$('guide');if(!d.open)d.showModal();if(location.hash!=='#guide')history.replaceState(null,'','#guide')}
+$('guide').addEventListener('close',()=>{if(location.hash==='#guide')history.replaceState(null,'',location.pathname+location.search)});
+$('guide').addEventListener('click',e=>{const a=e.target.closest('.gnav a');if(!a)return;e.preventDefault();const t=document.getElementById(a.getAttribute('href').slice(1));if(t)t.scrollIntoView({behavior:'smooth',block:'start'})});
+window.addEventListener('hashchange',()=>{if(location.hash==='#guide')openGuide()});
+if(location.hash==='#guide')setTimeout(openGuide,0);
+
 document.addEventListener('click',async e=>{
  const cp=e.target.closest('[data-copy]');
  if(cp){try{await navigator.clipboard.writeText(cp.dataset.copy);if(cp.dataset.label){cp.textContent='복사됨 ✓';setTimeout(()=>cp.textContent=cp.dataset.label,1600)}else toast(`${cp.dataset.copy} 복사됨`)}catch(err){if(cp.dataset.label)cp.textContent='복사 실패';else toast('복사하지 못했습니다')}return}
@@ -552,6 +667,8 @@ document.addEventListener('click',async e=>{
  if(j){const c=$('srv-'+j.dataset.jump);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),1400)}return}
  const b=e.target.closest('[data-a]');if(!b)return;
  const id=b.dataset.id,a=b.dataset.a,s=servers.find(x=>x.id===id),q=queue.find(x=>x.id===id),g=gpus.find(x=>x.id===id);
+ if(a==='guide')return openGuide();
+ if(a==='guideclose'){$('guide').close();return}
  if(a==='login')return login();
  if(a==='logout'){if(auth)await signOut(auth);return}
  if(a==='start'&&s)return startOn(s);
@@ -613,6 +730,8 @@ const inviteText=emails=>`[서버 현황 사이트 초대]
 1) 접속: ${siteUrl()}
 2) 'Google 계정으로 로그인'을 눌러 아래 계정으로 로그인해 주세요.
    ${emails.join(', ')}
+
+3) 사용 안내: ${siteUrl()}#guide
 
 ※ 초대받은 이메일의 구글 계정으로 로그인해야 들어갈 수 있어요.`;
 const copyBtn=(text,label)=>`<button type="button" class="btn" data-copy="${esc(text)}" data-label="${esc(label)}">${esc(label)}</button>`;
@@ -739,12 +858,21 @@ $('logsBtn').addEventListener('click',()=>{
 });
 
 /* ---------- connect ---------- */
+/* GPU 사용률은 자주 바뀌므로, 탭을 보고 있을 때만 받아서 무료 읽기 한도를 아낌 */
+let unsubMetrics=null;
+function subMetrics(){
+ if(unsubMetrics||!db||!isMember||document.hidden)return;
+ unsubMetrics=fs.onSnapshot(fs.collection(db,'metrics'),snap=>{metrics=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));render()},e=>{console.warn('metrics',e.code||e);unsubMetrics=null});
+}
+function unsubM(){if(unsubMetrics){unsubMetrics();unsubMetrics=null}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)unsubM();else subMetrics()});
+
 function subscribe(){
  unsubs.forEach(u=>u());unsubs=[];live=false;
  const timer=setTimeout(()=>{if(!live)$('sync').textContent='공유 데이터에 연결하지 못했습니다. 연결되면 자동으로 갱신됩니다.'},10000);
  const fail=e=>{console.error(e);clearTimeout(timer);$('sync').textContent=e&&e.code==='permission-denied'?'읽기 권한이 없습니다 · Firestore 규칙을 확인해 주세요':'공유 데이터 연결이 끊겼습니다'};
  unsubs.push(fs.onSnapshot(fs.query(fs.collection(db,'servers'),fs.orderBy('order')),snap=>{servers=snap.docs.map(d=>({id:d.id,...d.data()}));if(!snap.metadata.fromCache&&!live){live=true;clearTimeout(timer);$('sync').textContent='실시간 공유 중 · 모두에게 같은 화면이 보입니다'}render()},fail));
- unsubs.push(fs.onSnapshot(fs.collection(db,'metrics'),snap=>{metrics=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));render()},e=>console.warn('metrics',e.code||e)));
+ subMetrics();
  unsubs.push(fs.onSnapshot(fs.collection(db,'gpus'),snap=>{gpus=snap.docs.map(d=>({id:d.id,...d.data()}));render()},fail));
  unsubs.push(fs.onSnapshot(fs.query(fs.collection(db,'queue'),fs.orderBy('at')),snap=>{queue=snap.docs.map(d=>({id:d.id,...d.data()}));render()},fail));
 }
@@ -755,7 +883,7 @@ if(configured){try{const app=initializeApp(FIREBASE_CONFIG);db=fs.getFirestore(a
 if(auth){
  onAuthStateChanged(auth,async u=>{
   authUser=u;isAdmin=false;isMember=false;
-  unsubs.forEach(x=>x());unsubs=[];servers=[];queue=[];gpus=[];members=[];
+  unsubs.forEach(x=>x());unsubs=[];unsubM();servers=[];queue=[];gpus=[];members=[];
   metrics={};
   if(!u){render();return}
   $('sync').textContent='불러오는 중…';
