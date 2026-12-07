@@ -326,7 +326,7 @@ function render(){
    if(s.status==='maint')body+=`<div class="who">${s.task?esc(s.task):'점검 중입니다'}</div>`;
    body+=metricFoot(s.id);
    const fr=freeSlots(s).length;
-   if(fr)a+=`<button class="btn go" data-a="gstart" data-id="${I}">GPU 사용 시작 <small>(${fr}장 비어있음)</small></button>`;
+   if(fr)a+=holdingOther(myUid(),s.id)?`<button class="btn pri" data-a="gstart" data-id="${I}">GPU 대기 등록</button>`:`<button class="btn go" data-a="gstart" data-id="${I}">GPU 사용 시작 <small>(${fr}장 비어있음)</small></button>`;
    if(isAdmin)a+=s.status==='maint'?`<button class="btn go" data-a="unmaint" data-id="${I}">점검 완료</button>`:`<button class="btn" data-a="maint" data-id="${I}">점검</button>`;
   }else{
    if(s.status==='busy')body=`<div class="who"><b>${esc(s.user||'이름 없음')}</b>${owns(s)?'<span class="mine">내 사용</span>':''}${s.task?' · '+esc(s.task):''}</div><div class="time">${timeLine(s,now)}${s.until?`<br>종료 예정 ${hm(s.until)}`:''}</div>`;
@@ -339,7 +339,7 @@ function render(){
     if(act.length)body+=`<div class="warn">예약 없이 사용 중${who.length?' · '+who.map(esc).join(', '):''}</div>`;
     body+=`<div class="meters">${ms.slice().sort((x,y)=>x.idx-y.idx).map(m=>meterRow(m,'GPU '+m.idx)).join('')}</div>${metricFoot(s.id)}`;
    }
-   if(s.status==='free')a=`<button class="btn go" data-a="start" data-id="${I}">사용 시작</button>${isAdmin?`<button class="btn" data-a="maint" data-id="${I}">점검</button>`:''}`;
+   if(s.status==='free')a=`${holdingOther(myUid(),s.id)?`<button class="btn pri" data-a="start" data-id="${I}">대기 등록</button>`:`<button class="btn go" data-a="start" data-id="${I}">사용 시작</button>`}${isAdmin?`<button class="btn" data-a="maint" data-id="${I}">점검</button>`:''}`;
    else if(s.status==='busy'&&canManage(s))a=`<button class="btn stop" data-a="end" data-id="${I}">${owns(s)?'사용 종료':'강제 종료'}</button>${owns(s)&&!s.ext?`<button class="btn" data-a="extend" data-id="${I}">연장 (1회)</button>`:''}`;
    else if(s.status==='maint'&&isAdmin)a=`<button class="btn go" data-a="unmaint" data-id="${I}">점검 완료</button>`;
   }
@@ -465,8 +465,19 @@ function endOps(col,x,how){
 }
 
 /* 서버 통째 사용 시작 */
+/* 다른 서버를 쓰는 중에 카드에서 '사용 시작'을 누르면 → 대기 등록으로 안내 */
+async function queueInstead(s,hold){
+ const maxc=isGpu(s)?Math.max(1,s.gpus|0):1;
+ const f=await ask(`${s.name} 대기 등록`,`<p style="margin:0">지금 <b>${esc(hold)}</b>을(를) 사용 중이라 바로 시작할 수는 없어요. ${esc(s.name)} 대기로 걸어 두면 ${esc(hold)} 사용을 끝낸 뒤 시작할 수 있어요.</p>${useFields(dispName())}${maxc>1?`<label>GPU 장수<select name="count">${Array.from({length:maxc},(_,i)=>`<option value="${i+1}">${i+1}장</option>`).join('')}</select></label>`:''}`,'대기 등록');
+ if(!f||!f.name)return false;remember(f.name);
+ const pos=queue.length+1;
+ const ok=await safe(()=>put('queue',newId(),{name:f.name,uid:myUid(),target:s.id,count:+f.count||1,task:f.task||'',hours:+f.hours||STEP,at:Date.now()}));
+ if(ok)toast(`${s.name} 대기 ${pos}번으로 등록됐어요. ${hold} 사용을 끝내면 시작할 수 있어요`);
+ return false;
+}
 async function startOn(s,pre){
  if(!signedIn())return toast('로그인 후 이용할 수 있습니다');
+ if(!pre){const hold=holdingOther(myUid(),s.id);if(hold)return queueInstead(s,hold)}
  if(!oneServerOk(s,pre?pre.uid:myUid(),pre&&!pre.self?`${pre.name} 님은 이미`:''))return false;
  const f=pre||await ask(`${s.name} 사용 시작`,useFields(dispName()),'사용 시작');
  if(!f||!f.name)return false;if(!pre)remember(f.name);
@@ -476,6 +487,7 @@ async function startOn(s,pre){
 async function gpuStart(s,pre){
  if(!signedIn())return toast('로그인 후 이용할 수 있습니다');
  const fr=freeSlots(s);if(!fr.length)return toast('비어 있는 GPU가 없습니다');
+ if(!pre){const hold=holdingOther(myUid(),s.id);if(hold)return queueInstead(s,hold)}
  if(!oneServerOk(s,pre?pre.uid:myUid(),pre&&!pre.self?`${pre.name} 님은 이미`:''))return false;
  let f=pre,ids=pre?pre.ids:null;
  if(!f){
