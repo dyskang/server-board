@@ -72,8 +72,8 @@ h1{font-size:clamp(30px,5vw,46px)}
   </div>
   <div class="metro scroll" id="metroWrap"><div class="line" id="metro"></div></div>
   <div class="gate" id="gate" hidden>
-   <p><b>로그인이 필요합니다.</b> 서버 현황과 대기 리스트는 로그인한 사람만 볼 수 있어요.</p>
-   <button class="btn pri" data-a="login">Google 계정으로 로그인</button>
+   <p id="gateMsg"></p>
+   <div id="gateBtn"></div>
   </div>
  </div>
 </header>
@@ -125,11 +125,20 @@ h2{font-size:24px}
 .chk label{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;color:var(--ink);font-size:15px;cursor:pointer}
 .chk input{width:18px;height:18px;min-height:0}
 .chk label.off{opacity:.45;cursor:not-allowed}
+.mlist{display:grid;gap:6px;max-height:260px;overflow:auto}
+.mrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.mrow .me{display:grid;font-size:14px;overflow-wrap:anywhere}
+.mrow .me small{font-size:12px;font-weight:700}
+.mrow .ok{color:var(--free)}.mrow .wait{color:var(--maint)}
+.mrow .btn{min-height:36px;padding:0 10px;font-size:13px}
+.mrow .rm{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute);white-space:nowrap}
+.mrow .rm input{width:16px;height:16px;min-height:0}
+@media(max-width:480px){.mrow{grid-template-columns:minmax(0,1fr) auto}.mrow .btn{grid-column:1/-1}}
 .tag{font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:2px}
 </style>
 <main class="band" id="main"><div class="wrap main">
  <section>
-  <div class="head"><h2>서버 목록</h2><button class="btn" id="addSrv" hidden>＋ 서버 추가</button></div>
+  <div class="head"><h2>서버 목록</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="members" hidden>멤버 관리</button><button class="btn" id="addSrv" hidden>＋ 서버 추가</button></div></div>
   <div class="grid" id="servers"></div>
   <p class="note" id="sampleNote" hidden>미리보기용 예시 데이터입니다. Firebase에 연결하면 실제 데이터가 보입니다.</p>
  </section>
@@ -203,7 +212,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const ST={free:{t:'비어있음',c:'var(--free)'},busy:{t:'사용 중',c:'var(--busy)'},maint:{t:'점검 중',c:'var(--maint)'},part:{t:'일부 사용',c:'var(--busy)'}};
 const MAXH=72,MAXMS=MAXH*3600000,STEP=6;
 const HOPTS=Array.from({length:12},(_,i)=>{const h=(i+1)*6;return [h,h+'시간'+(h%24?'':` (${h/24}일)`)+(h===72?' · 최대':'')]});
-let servers=[],queue=[],gpus=[],db=null,auth=null,authUser=null,isAdmin=false,preview=false,live=false,unsubs=[];
+let servers=[],queue=[],gpus=[],members=[],db=null,auth=null,authUser=null,isAdmin=false,isMember=false,preview=false,live=false,unsubs=[];
 let me='';try{me=localStorage.getItem('srv-name')||''}catch(e){}
 const remember=n=>{me=n;try{localStorage.setItem('srv-name',n)}catch(e){}};
 const myUid=()=>preview?'preview-me':(authUser?authUser.uid:'');
@@ -214,7 +223,7 @@ const canManage=x=>isAdmin||owns(x);
 const hm=t=>new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
 const dur=ms=>{const m=Math.max(0,Math.round(ms/60000));if(m<60)return m+'분';const h=Math.floor(m/60);if(h<24)return h+'시간'+(m%60?' '+m%60+'분':'');return Math.floor(h/24)+'일 '+(h%24)+'시간'};
 const hrsLabel=h=>h+'시간'+(h>=24&&h%24===0?` (${h/24}일)`:'');
-const ipChip=(label,v)=>v?`<button class="ip" data-copy="${esc(v)}" title="눌러서 복사"><span>${label}</span>${esc(v)}</button>`:'';
+const ipChip=(label,v,p)=>{if(!v)return '';const t=p?`${v}:${p}`:v;return `<button class="ip" data-copy="${esc(t)}" title="눌러서 복사"><span>${label}</span>${esc(t)}</button>`};
 const isGpu=s=>s.mode==='gpu'&&(s.gpus|0)>0;
 const slotsOf=sid=>gpus.filter(g=>g.server===sid).sort((a,b)=>a.idx-b.idx);
 const freeSlots=s=>s.status==='maint'?[]:slotsOf(s.id).filter(g=>g.status!=='busy');
@@ -236,12 +245,17 @@ const nextFor=sid=>queue.find(q=>q.target===sid)||queue.find(q=>!q.target);
 const timeLine=(x,now)=>{const late=x.until&&x.until<now;return `${x.ext?'<b style="color:var(--q)">연장됨</b> · ':''}${hm(x.since)}부터 · ${dur(now-x.since)}째 · ${x.until?(late?`<span class="late">${dur(now-x.until)} 초과</span>`:`${dur(x.until-now)} 남음`):'종료 미정'}`};
 
 function render(){
- const gate=!!db&&!authUser;
+ const gate=!!db&&(!authUser||!isMember);
+ if(gate){
+  $('gateMsg').innerHTML=!authUser?'<b>로그인이 필요합니다.</b> 서버 현황과 대기 리스트는 등록된 멤버만 볼 수 있어요.'
+   :`<b>등록되지 않은 계정입니다.</b> 관리자에게 이 이메일을 멤버로 등록해 달라고 요청해 주세요.<br><code>${esc(authUser.email||'')}</code>`;
+  $('gateBtn').innerHTML=!authUser?'<button class="btn pri" data-a="login">Google 계정으로 로그인</button>':'<button class="btn" data-a="logout">다른 계정으로 로그인</button>';
+ }
  $('gate').hidden=!gate;$('main').hidden=gate;$('metroWrap').hidden=gate;$('stats').hidden=gate;
  $('acct').innerHTML=preview?'<span>미리보기 모드</span>'
   :!auth?'':authUser?`<b>${esc(authUser.displayName||authUser.email)}</b>${isAdmin?'<span class="badge">관리자</span>':''}<button class="btn ghost" data-a="logout">로그아웃</button>`
   :`<button class="btn" data-a="login">로그인</button>`;
- if(gate){$('sync').textContent='로그인 후 이용할 수 있습니다';return}
+ if(gate){$('sync').textContent=authUser?'멤버 등록 후 이용할 수 있습니다':'로그인 후 이용할 수 있습니다';return}
 
  const cnt={free:0,busy:0,maint:0};servers.forEach(s=>{const k=stateOf(s);cnt[k==='part'?'free':k]++});
  $('stats').innerHTML=[['free','사용 가능',cnt.free],['busy','사용 중',cnt.busy],['maint','점검 중',cnt.maint]].map(([k,t,v])=>`<span class="stat"><span class="dot" style="background:${ST[k].c}"></span>${t} <b>${v}</b></span>`).join('')+`<span class="stat"><span class="dot" style="background:var(--q)"></span>대기 <b>${queue.length}</b></span>`;
@@ -257,7 +271,7 @@ function render(){
  const now=Date.now();
  $('servers').innerHTML=servers.length?servers.map(s=>{
   const k=stateOf(s),st=ST[k],I=esc(s.id);let body='',a='';
-  const ips=(s.ipIn||s.ipOut)?`<div class="ips">${ipChip('내부',s.ipIn)}${ipChip('외부',s.ipOut)}</div>`:'';
+  const ips=(s.ipIn||s.ipOut)?`<div class="ips">${ipChip('내부',s.ipIn,s.portIn)}${ipChip('외부',s.ipOut,s.portOut)}</div>`:'';
   if(isGpu(s)){
    const sl=slotsOf(s.id);
    body=`<div class="slots">${sl.map(g=>{
@@ -295,7 +309,7 @@ function render(){
   return `<li class="qi"><span class="num">${i+1}</span><span class="t">${esc(q.name)}${owns(q)?'<span class="mine">나</span>':''}</span><span class="m">${esc(tgt?tgt.name:'아무 서버')}${(q.count|0)>1?` · GPU ${q.count|0}장`:''} · ${hrsLabel(q.hours||STEP)}${q.task?' · '+esc(q.task):''} · ${hm(q.at)} 등록</span>${acts}</li>`;
  }).join(''):'<li class="empty">대기 중인 사람이 없습니다.</li>';
  $('sampleNote').hidden=!preview;
- $('addSrv').hidden=!isAdmin;
+ $('addSrv').hidden=!isAdmin;$('members').hidden=!isAdmin||preview;
  if(!$('qName').value)$('qName').value=me||(authUser&&authUser.displayName)||'';
 }
 
@@ -312,7 +326,7 @@ function syncCount(){
 $('qTarget').addEventListener('change',syncCount);
 
 /* ---------- data layer ---------- */
-const local={servers:new Map(),queue:new Map(),gpus:new Map()};
+const local={servers:new Map(),queue:new Map(),gpus:new Map(),members:new Map()};
 async function put(col,id,data){if(db){await fs.setDoc(fs.doc(db,col,id),data)}else{local[col].set(id,data);sync()}}
 async function patch(col,id,data){if(db){await fs.updateDoc(fs.doc(db,col,id),data)}else{local[col].set(id,{...local[col].get(id),...data});sync()}}
 async function del(col,id){if(db){await fs.deleteDoc(fs.doc(db,col,id))}else{local[col].delete(id);sync()}}
@@ -325,7 +339,8 @@ const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 function sync(){
  servers=[...local.servers].map(([id,d])=>({id,...d})).sort((a,b)=>(a.order||0)-(b.order||0));
  queue=[...local.queue].map(([id,d])=>({id,...d})).sort((a,b)=>(a.at||0)-(b.at||0));
- gpus=[...local.gpus].map(([id,d])=>({id,...d}));render();
+ gpus=[...local.gpus].map(([id,d])=>({id,...d}));
+ if(preview)members=[...local.members].map(([id,d])=>({id,...d}));render();
 }
 async function safe(fn){try{await fn();return true}catch(e){console.error(e);toast(e&&e.code==='permission-denied'?'권한이 없습니다 (본인 항목만 변경할 수 있어요)':'저장하지 못했습니다. 잠시 후 다시 시도해 주세요');return false}}
 
@@ -350,7 +365,9 @@ const srvFields=(s={})=>`<label>서버 이름<input name="name" required maxleng
 <label>GPU 개수<select name="gpuCount">${[1,2,3,4,5,6,7,8].map(n=>`<option value="${n}"${n==gcount(s)?' selected':''}>${n}장</option>`).join('')}</select></label></div>
 <label>예약 방식<select name="mode"><option value="server"${isGpu(s)?'':' selected'}>서버 통째로 예약</option><option value="gpu"${isGpu(s)?' selected':''}>GPU 1장씩 예약 (GPU 개수만큼 칸 생성)</option></select></label>
 <div class="row2"><label>내부 IP<input name="ipIn" maxlength="64" value="${esc(s.ipIn||'')}" placeholder="예: 192.168.0.11" inputmode="url"></label>
-<label>외부 IP<input name="ipOut" maxlength="64" value="${esc(s.ipOut||'')}" placeholder="예: 203.0.113.5" inputmode="url"></label></div>
+<label>내부 포트 (선택)<input name="portIn" maxlength="5" value="${esc(s.portIn||'')}" placeholder="예: 22" inputmode="numeric" pattern="[0-9]*"></label></div>
+<div class="row2"><label>외부 IP<input name="ipOut" maxlength="64" value="${esc(s.ipOut||'')}" placeholder="예: 203.0.113.5" inputmode="url"></label>
+<label>외부 포트 (선택)<input name="portOut" maxlength="5" value="${esc(s.portOut||'')}" placeholder="예: 2222" inputmode="numeric" pattern="[0-9]*"></label></div>
 <label>메모 (선택)<input name="spec" maxlength="80" value="${esc(s.spec||'')}" placeholder="예: CPU 64코어 · RAM 512GB"></label>`;
 const useFields=(dn,hours)=>`<label>이름<input name="name" required maxlength="30" value="${esc(dn)}"></label><label>작업 내용<input name="task" maxlength="80" placeholder="선택"></label>${hoursSel(hours)}`;
 const useData=(f,uid)=>{const h=Math.min(Math.max(+f.hours||STEP,1),MAXH),now=Date.now();return {status:'busy',user:f.name,uid,task:f.task||'',since:now,until:now+h*3600000,ext:0}};
@@ -394,7 +411,7 @@ async function gpuStart(s,pre){
 /* 관리자: 예약 방식/GPU 수 저장 — GPU 칸 문서를 맞춰 만들고 지움 */
 async function saveServer(id,f,isNew,old){
  const gc=Math.max(1,Math.min(8,+f.gpuCount||1)),mode=f.mode==='gpu'?'gpu':'server',n=mode==='gpu'?gc:0;
- const base={name:f.name,gpuModel:f.gpuModel||'',gpuCount:gc,spec:f.spec||'',ipIn:f.ipIn||'',ipOut:f.ipOut||'',mode,gpus:n};
+ const base={name:f.name,gpuModel:f.gpuModel||'',gpuCount:gc,spec:f.spec||'',ipIn:f.ipIn||'',ipOut:f.ipOut||'',portIn:f.portIn||'',portOut:f.portOut||'',mode,gpus:n};
  const ops=[];
  if(isNew)ops.push(['set','servers',id,{...base,...FREE,order:Math.max(0,...servers.map(s=>s.order||0))+1}]);
  else{
@@ -419,7 +436,7 @@ const extendData=(x,h)=>{const base=Math.max(x.until||Date.now(),Date.now());ret
 
 document.addEventListener('click',async e=>{
  const cp=e.target.closest('[data-copy]');
- if(cp){try{await navigator.clipboard.writeText(cp.dataset.copy);toast(`${cp.dataset.copy} 복사됨`)}catch(err){toast('복사하지 못했습니다')}return}
+ if(cp){try{await navigator.clipboard.writeText(cp.dataset.copy);if(cp.dataset.label){cp.textContent='복사됨 ✓';setTimeout(()=>cp.textContent=cp.dataset.label,1600)}else toast(`${cp.dataset.copy} 복사됨`)}catch(err){if(cp.dataset.label)cp.textContent='복사 실패';else toast('복사하지 못했습니다')}return}
  const j=e.target.closest('[data-jump]');
  if(j){const c=$('srv-'+j.dataset.jump);if(c){c.scrollIntoView({behavior:'smooth',block:'center'});c.classList.add('flash');setTimeout(()=>c.classList.remove('flash'),1400)}return}
  const b=e.target.closest('[data-a]');if(!b)return;
@@ -463,6 +480,39 @@ document.addEventListener('click',async e=>{
  }
 });
 
+const siteUrl=()=>location.origin+location.pathname;
+const inviteText=emails=>`[서버 현황 사이트 초대]
+연구실 서버 현황·대기 리스트 사이트에 초대되었습니다.
+
+1) 접속: ${siteUrl()}
+2) 'Google 계정으로 로그인'을 눌러 아래 계정으로 로그인해 주세요.
+   ${emails.join(', ')}
+
+※ 초대받은 이메일의 구글 계정으로 로그인해야 들어갈 수 있어요.`;
+const copyBtn=(text,label)=>`<button type="button" class="btn" data-copy="${esc(text)}" data-label="${esc(label)}">${esc(label)}</button>`;
+$('members').addEventListener('click',async()=>{
+ if(!isAdmin)return;
+ const list=[...members].sort((a,b)=>a.id.localeCompare(b.id));
+ const pending=list.filter(m=>!m.joinedAt);
+ const f=await ask('멤버 관리',`<p class="note" style="margin:0">등록된 이메일만 사이트를 볼 수 있어요. 관리자는 자동으로 포함됩니다.</p>
+  <div><div style="font-size:14px;font-weight:700;color:var(--mute);margin-bottom:6px">멤버 ${list.length}명 · 가입 완료 ${list.length-pending.length} · 초대됨 ${pending.length}</div>
+  <div class="mlist">${list.map(m=>`<div class="mrow"><div class="me"><b>${esc(m.id)}</b><small class="${m.joinedAt?'ok':'wait'}">${m.joinedAt?`가입 완료 · ${hm(m.joinedAt)}`:'초대됨 · 아직 로그인 안 함'}</small></div>${m.joinedAt?'':copyBtn(inviteText([m.id]),'초대 문구 복사')}<label class="rm"><input type="checkbox" name="rm" value="${esc(m.id)}"> 삭제</label></div>`).join('')||'<span class="note">아직 없습니다</span>'}</div></div>
+  ${pending.length>1?`<div>${copyBtn(inviteText(pending.map(m=>m.id)),`미가입 ${pending.length}명 초대 문구 한 번에 복사`)}</div>`:''}
+  <label>새로 초대할 이메일 (여러 명은 쉼표나 줄바꿈으로 구분)<textarea name="add" rows="3" style="font:inherit;font-size:16px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)" placeholder="예: student1@gmail.com, student2@gmail.com"></textarea></label>`,'저장');
+ if(!f)return;
+ const ids=members.map(m=>m.id);
+ const add=[...new Set((f.add||'').split(/[\s,;]+/).map(x=>x.trim().toLowerCase()).filter(x=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x)))].filter(x=>!ids.includes(x));
+ const rm=f.rm||[];
+ if(!add.length&&!rm.length)return;
+ const ops=[...add.map(e=>['set','members',e,{addedAt:Date.now()}]),...rm.map(e=>['delete','members',e])];
+ if(!(await safe(()=>batch(ops))))return;
+ if(add.length){
+  await ask('초대 문구',`<p style="margin:0">${add.length}명을 멤버로 등록했어요${rm.length?` (${rm.length}명 삭제)`:''}. 아래 문구를 복사해 카톡이나 메일로 보내 주세요.</p>
+   <pre style="margin:0;padding:12px;border-radius:10px;background:var(--panel);white-space:pre-wrap;font:14px/1.5 inherit">${esc(inviteText(add))}</pre>
+   <div>${copyBtn(inviteText(add),'초대 문구 복사')}</div>`,'닫기');
+ }else toast(`멤버 ${rm.length}명 삭제`);
+});
+
 $('addSrv').addEventListener('click',async()=>{
  if(!isAdmin)return toast('관리자만 서버를 추가할 수 있습니다');
  const f=await ask('서버 추가',srvFields(),'추가');
@@ -496,14 +546,24 @@ const configured=FIREBASE_CONFIG.apiKey&&!FIREBASE_CONFIG.apiKey.startsWith('여
 if(configured){try{const app=initializeApp(FIREBASE_CONFIG);db=fs.getFirestore(app);auth=getAuth(app)}catch(e){console.error(e);db=null;auth=null}}
 if(auth){
  onAuthStateChanged(auth,async u=>{
-  authUser=u;isAdmin=false;
-  if(!u){unsubs.forEach(x=>x());unsubs=[];servers=[];queue=[];gpus=[];render();return}
+  authUser=u;isAdmin=false;isMember=false;
+  unsubs.forEach(x=>x());unsubs=[];servers=[];queue=[];gpus=[];members=[];
+  if(!u){render();return}
   $('sync').textContent='불러오는 중…';
-  if(u.email){try{isAdmin=(await fs.getDoc(fs.doc(db,'admins',u.email))).exists()}catch(e){isAdmin=false}}
-  subscribe();render();
+  const em=(u.email||'').toLowerCase();
+  if(em){
+   try{isAdmin=(await fs.getDoc(fs.doc(db,'admins',u.email))).exists()}catch(e){isAdmin=false}
+   try{isMember=isAdmin||(await fs.getDoc(fs.doc(db,'members',em))).exists()}catch(e){isMember=isAdmin}
+  }
+  if(!isMember){render();return}
+  /* 첫 로그인 시 '가입 완료'로 기록 */
+  if(em){try{const r=fs.doc(db,'members',em),d=await fs.getDoc(r);if(d.exists()&&!d.data().joinedAt)await fs.updateDoc(r,{joinedAt:Date.now()})}catch(e){console.error(e)}}
+  subscribe();
+  if(isAdmin)unsubs.push(fs.onSnapshot(fs.collection(db,'members'),snap=>{members=snap.docs.map(d=>({id:d.id,...d.data()}))},e=>console.error(e)));
+  render();
  });
 }else{
- preview=true;isAdmin=true;
+ preview=true;isAdmin=true;isMember=true;
  $('sync').textContent=configured?'Firebase에 연결하지 못했습니다 · 설정값을 확인해 주세요':'미리보기 모드 · Firebase 설정 전이라 변경 사항은 이 화면에만 남습니다';
  const n=Date.now(),F={...FREE};
  local.servers.set('s0',{name:'dms1',gpuModel:'RTX PRO 6000',gpuCount:2,spec:'',ipIn:'192.168.0.11',ipOut:'203.0.113.11',mode:'gpu',gpus:2,...F,order:0});
