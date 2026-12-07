@@ -34,6 +34,8 @@ h1{font-size:clamp(30px,5vw,46px)}
 .sub{color:var(--mute);margin:8px 0 0;font-size:13px}
 .rules{margin-top:12px;padding:12px 16px;border-radius:12px;background:var(--panel);border-left:5px solid var(--q);max-width:640px;font-size:15px}
 .rules b{display:block;margin-bottom:4px}
+.rules .gbtn{margin-top:10px;min-height:40px;font-size:14px}
+.btn.guideb{border-color:var(--q);color:var(--q);border-width:2px}
 .rules ol{margin:0;padding-left:22px;display:grid;gap:2px;list-style:decimal}
 .stats{display:flex;flex-wrap:wrap;gap:8px}
 .stat{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:var(--panel);font-weight:700;white-space:nowrap}
@@ -67,7 +69,7 @@ h1{font-size:clamp(30px,5vw,46px)}
      <li>DMS3는 GPU별로 나눠 사용하는 것이 원칙입니다.</li>
      <li>GPU 연산량이 많은 경우에는 서버를 통째로 사용할 수 있습니다.</li>
      <li>DMS3에서 실험을 돌릴 때는 반드시 예약한 GPU 번호를 정확히 지정해야 합니다. (예: <code>CUDA_VISIBLE_DEVICES=1</code>)</li>
-    </ol></div>
+    </ol><button class="btn pri gbtn" data-a="guide">자세한 사용 안내 보기 →</button></div>
     <p class="sub" id="sync">불러오는 중…</p></div>
    <div class="side"><div class="acct" id="acct"></div><div class="stats" id="stats"></div></div>
   </div>
@@ -414,7 +416,7 @@ function render(){
   $('gateBtn').innerHTML=(!authUser?'<button class="btn pri" data-a="login">Google 계정으로 로그인</button>':'<button class="btn" data-a="logout">다른 계정으로 로그인</button>')+' <button class="btn ghost" data-a="guide">사용 안내 보기</button>';
  }
  $('gate').hidden=!gate;$('main').hidden=gate;$('metroWrap').hidden=gate;$('stats').hidden=gate;
- $('acct').innerHTML='<button class="btn ghost" data-a="guide">사용 안내</button>'+(preview?'<span>미리보기 모드</span>'
+ $('acct').innerHTML='<button class="btn guideb" data-a="guide">사용 안내</button>'+(preview?'<span>미리보기 모드</span>'
   :!auth?'':authUser?`${notiBtn()}<b>${esc(authUser.displayName||authUser.email)}</b>${isAdmin?'<span class="badge">관리자</span>':''}<button class="btn ghost" data-a="logout">로그아웃</button>`
   :`<button class="btn" data-a="login">로그인</button>`);
  if(gate){$('sync').textContent=authUser?'멤버 등록 후 이용할 수 있습니다':'로그인 후 이용할 수 있습니다';return}
@@ -653,7 +655,8 @@ async function login(){
 /* 1회 연장: 현재 종료 예정(이미 지났으면 지금)부터 최대 3일 추가 */
 const extendData=(x,h)=>{const base=Math.max(x.until||Date.now(),Date.now());return {until:Math.min(base+Math.min(h,MAXH)*3600000,x.since+2*MAXMS),ext:1}};
 
-/* ---------- 사용 안내 (#guide 주소로 바로 열림) ---------- */
+/* ---------- 사용 안내 (#guide 주소로 바로 열림, 처음 방문 때 한 번 자동으로 열림) ---------- */
+function firstGuide(){let seen=true;try{seen=!!localStorage.getItem('srv-guide-seen');if(!seen)localStorage.setItem('srv-guide-seen','1')}catch(e){}if(!seen)setTimeout(openGuide,600)}
 function openGuide(){const d=$('guide');if(!d.open)d.showModal();if(location.hash!=='#guide')history.replaceState(null,'','#guide')}
 $('guide').addEventListener('close',()=>{if(location.hash==='#guide')history.replaceState(null,'',location.pathname+location.search)});
 $('guide').addEventListener('click',e=>{const a=e.target.closest('.gnav a');if(!a)return;e.preventDefault();const t=document.getElementById(a.getAttribute('href').slice(1));if(t)t.scrollIntoView({behavior:'smooth',block:'start'})});
@@ -896,6 +899,7 @@ if(auth){
   /* 첫 로그인 시 '가입 완료'로 기록 */
   if(em){try{const r=fs.doc(db,'members',em),d=await fs.getDoc(r);if(d.exists()&&!d.data().joinedAt)await fs.updateDoc(r,{joinedAt:Date.now()})}catch(e){console.error(e)}}
   subscribe();
+  firstGuide();
   if(isAdmin)unsubs.push(fs.onSnapshot(fs.collection(db,'members'),snap=>{members=snap.docs.map(d=>({id:d.id,...d.data()}))},e=>console.error(e)));
   render();
  });
