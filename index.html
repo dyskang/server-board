@@ -134,11 +134,30 @@ h2{font-size:24px}
 .mrow .rm{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute);white-space:nowrap}
 .mrow .rm input{width:16px;height:16px;min-height:0}
 @media(max-width:480px){.mrow{grid-template-columns:minmax(0,1fr) auto}.mrow .btn{grid-column:1/-1}}
+.sm{grid-column:1/-1;display:grid;gap:4px}
+.mu{display:grid;grid-template-columns:auto minmax(40px,90px) minmax(0,1fr);gap:8px;align-items:center;font-size:12px;color:var(--mute)}
+.mu em{font-style:normal;font-weight:700;white-space:nowrap}
+.sm .mu{grid-template-columns:minmax(40px,90px) minmax(0,1fr)}
+.mu .bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
+.mu .bar i{display:block;height:100%;border-radius:4px}
+.mu .mt{overflow-wrap:anywhere}
+.meters{display:grid;gap:4px;background:var(--bg);border-radius:10px;padding:8px 10px}
+.mfoot{font-size:12px;color:var(--mute)}.mfoot.stale{color:var(--busy);font-weight:700}
+.warn{font-size:13px;font-weight:700;color:#fff;background:var(--busy);border-radius:8px;padding:4px 10px;justify-self:start}
+.logs{display:grid;gap:8px;max-height:52vh;overflow:auto}
+.lt{width:100%;border-collapse:collapse;font-size:13px}
+.lt th,.lt td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line);white-space:nowrap}
+.lt td.r,.lt th.r{text-align:right}
+.lt td:nth-child(3){white-space:normal}
+.how{font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;background:var(--panel)}
+.how.auto{background:var(--maint);color:#111}.how.admin{background:var(--busy);color:#fff}
+.qi .acts .btn[disabled]{opacity:.3;cursor:default}
+dialog{width:min(560px,calc(100vw - 32px))}
 .tag{font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:2px}
 </style>
 <main class="band" id="main"><div class="wrap main">
  <section>
-  <div class="head"><h2>서버 목록</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="members" hidden>멤버 관리</button><button class="btn" id="addSrv" hidden>＋ 서버 추가</button></div></div>
+  <div class="head"><h2>서버 목록</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="logsBtn" hidden>사용 기록</button><button class="btn" id="members" hidden>멤버 관리</button><button class="btn" id="addSrv" hidden>＋ 서버 추가</button></div></div>
   <div class="grid" id="servers"></div>
   <p class="note" id="sampleNote" hidden>미리보기용 예시 데이터입니다. Firebase에 연결하면 실제 데이터가 보입니다.</p>
  </section>
@@ -166,7 +185,7 @@ ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}
     </div>
     <div class="row2">
      <label>원하는 서버<select id="qTarget" required></select></label>
-     <label>GPU 장수<select id="qCount"><option value="1" selected>1장</option><option value="2">2장</option><option value="3">3장</option><option value="4">4장</option><option value="5">5장</option><option value="6">6장</option><option value="7">7장</option><option value="8">8장</option></select><small id="qCountHint" style="font-weight:500;font-size:12px"></small></label>
+     <label>GPU 장수<select id="qCount"><option value="1" selected>1장</option><option value="2">2장</option><option value="3">3장</option><option value="4">4장</option><option value="5">5장</option><option value="6">6장</option><option value="7">7장</option><option value="8">8장</option></select></label>
     </div>
     <label>작업 내용<input id="qTask" maxlength="80" placeholder="예: LLM 파인튜닝, 실험 3번"></label>
     <button class="btn pri" type="submit" id="qSubmit">대기 등록</button>
@@ -211,9 +230,9 @@ import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChang
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ST={free:{t:'비어있음',c:'var(--free)'},busy:{t:'사용 중',c:'var(--busy)'},maint:{t:'점검 중',c:'var(--maint)'},part:{t:'일부 사용',c:'var(--busy)'}};
-const MAXH=72,MAXMS=MAXH*3600000,STEP=6;
+const MAXH=72,MAXMS=MAXH*3600000,STEP=6,GRACE=6*3600000,SOON=3*3600000;
 const HOPTS=Array.from({length:12},(_,i)=>{const h=(i+1)*6;return [h,h+'시간'+(h%24?'':` (${h/24}일)`)+(h===72?' · 최대':'')]});
-let servers=[],queue=[],gpus=[],members=[],db=null,auth=null,authUser=null,isAdmin=false,isMember=false,preview=false,live=false,unsubs=[];
+let servers=[],queue=[],gpus=[],members=[],metrics={},db=null,auth=null,authUser=null,isAdmin=false,isMember=false,preview=false,live=false,unsubs=[];
 let me='';try{me=localStorage.getItem('srv-name')||''}catch(e){}
 const remember=n=>{me=n;try{localStorage.setItem('srv-name',n)}catch(e){}};
 const myUid=()=>preview?'preview-me':(authUser?authUser.uid:'');
@@ -245,6 +264,22 @@ function fitFor(q){
 const nextFor=sid=>queue.find(q=>q.target===sid)||queue.find(q=>!q.target);
 const timeLine=(x,now)=>{const late=x.until&&x.until<now;return `${x.ext?'<b style="color:var(--q)">연장됨</b> · ':''}${hm(x.since)}부터 · ${dur(now-x.since)}째 · ${x.until?(late?`<span class="late">${dur(now-x.until)} 초과</span>`:`${dur(x.until-now)} 남음`):'종료 미정'}`};
 
+/* ---------- GPU 사용률 (수집 스크립트가 metrics/{서버ID}에 저장) ---------- */
+const gpuActive=m=>m&&((m.util|0)>=10||(m.memUsed|0)>=2048);
+const metricOf=(sid,idx)=>{const m=metrics[sid];return m&&Array.isArray(m.gpus)?m.gpus.find(x=>x.idx===idx):null};
+const staleOf=sid=>{const m=metrics[sid];return m&&m.at?Date.now()-m.at>10*60000:false};
+function meterRow(m,label){
+ if(!m)return '';
+ const u=Math.max(0,Math.min(100,m.util|0)),gb=x=>((x|0)/1024).toFixed(x>=10240?0:1);
+ const users=Array.isArray(m.users)&&m.users.length?` · ${m.users.map(esc).join(', ')}`:'';
+ return `<div class="mu">${label?`<em>${label}</em>`:''}<span class="bar"><i style="width:${u}%;background:${u>=70?'var(--busy)':u>=10?'var(--maint)':'var(--free)'}"></i></span><span class="mt">${u}% · ${gb(m.memUsed)}/${gb(m.memTotal)}GB${users}</span></div>`;
+}
+function metricFoot(sid){
+ const m=metrics[sid];if(!m||!m.at)return '';
+ const ago=Date.now()-m.at;
+ return `<div class="mfoot${staleOf(sid)?' stale':''}">${staleOf(sid)?`사용률 수집 끊김 · ${dur(ago)} 전`:`실제 사용률 · ${ago<90000?'방금':dur(ago)+' 전'} 갱신`}</div>`;
+}
+
 function render(){
  const gate=!!db&&(!authUser||!isMember);
  if(gate){
@@ -254,7 +289,7 @@ function render(){
  }
  $('gate').hidden=!gate;$('main').hidden=gate;$('metroWrap').hidden=gate;$('stats').hidden=gate;
  $('acct').innerHTML=preview?'<span>미리보기 모드</span>'
-  :!auth?'':authUser?`<b>${esc(authUser.displayName||authUser.email)}</b>${isAdmin?'<span class="badge">관리자</span>':''}<button class="btn ghost" data-a="logout">로그아웃</button>`
+  :!auth?'':authUser?`${notiBtn()}<b>${esc(authUser.displayName||authUser.email)}</b>${isAdmin?'<span class="badge">관리자</span>':''}<button class="btn ghost" data-a="logout">로그아웃</button>`
   :`<button class="btn" data-a="login">로그인</button>`;
  if(gate){$('sync').textContent=authUser?'멤버 등록 후 이용할 수 있습니다':'로그인 후 이용할 수 있습니다';return}
 
@@ -279,9 +314,12 @@ function render(){
     const busy=g.status==='busy',c=s.status==='maint'?ST.maint.c:busy?ST.busy.c:ST.free.c;
     const info=busy?`<b>${esc(g.user||'이름 없음')}</b>${owns(g)?'<span class="mine">내 사용</span>':''}${g.task?' · '+esc(g.task):''}<small>${timeLine(g,now)}</small>`:(s.status==='maint'?'점검 중':'비어있음');
     const sa=busy&&canManage(g)?`<button class="btn stop" data-a="gend" data-id="${esc(g.id)}">${owns(g)?'종료':'강제 종료'}</button>${owns(g)&&!g.ext?`<button class="btn" data-a="gext" data-id="${esc(g.id)}">연장 (1회)</button>`:''}`:'';
-    return `<div class="slot" style="--c:${c}"><b>GPU ${g.idx}</b><div class="si">${info}</div><div class="sa">${sa}</div></div>`;
+    const m=metricOf(s.id,g.idx),fresh=m&&!staleOf(s.id);
+    const warn=fresh&&!busy&&gpuActive(m)?`<div class="warn">예약 없이 사용 중${m.users&&m.users.length?' · '+m.users.map(esc).join(', '):''}</div>`:'';
+    return `<div class="slot" style="--c:${c}"><b>GPU ${g.idx}</b><div class="si">${info}</div><div class="sa">${sa}</div>${m?`<div class="sm">${meterRow(m)}${warn}</div>`:''}</div>`;
    }).join('')||'<div class="empty">GPU 칸이 없습니다. 관리자가 편집에서 GPU 수를 지정해 주세요.</div>'}</div>`;
    if(s.status==='maint')body+=`<div class="who">${s.task?esc(s.task):'점검 중입니다'}</div>`;
+   body+=metricFoot(s.id);
    const fr=freeSlots(s).length;
    if(fr)a+=`<button class="btn go" data-a="gstart" data-id="${I}">GPU 사용 시작 <small>(${fr}장 비어있음)</small></button>`;
    if(isAdmin)a+=s.status==='maint'?`<button class="btn go" data-a="unmaint" data-id="${I}">점검 완료</button>`:`<button class="btn" data-a="maint" data-id="${I}">점검</button>`;
@@ -289,6 +327,13 @@ function render(){
    if(s.status==='busy')body=`<div class="who"><b>${esc(s.user||'이름 없음')}</b>${owns(s)?'<span class="mine">내 사용</span>':''}${s.task?' · '+esc(s.task):''}</div><div class="time">${timeLine(s,now)}${s.until?`<br>종료 예정 ${hm(s.until)}`:''}</div>`;
    else if(s.status==='maint')body=`<div class="who">${s.task?esc(s.task):'점검 중입니다'}</div>`;
    else body='<div class="who">지금 바로 사용할 수 있어요</div>';
+   const ms=metrics[s.id]&&Array.isArray(metrics[s.id].gpus)?metrics[s.id].gpus:[];
+   if(ms.length){
+    const act=!staleOf(s.id)&&s.status!=='busy'?ms.filter(gpuActive):[];
+    const who=[...new Set(act.flatMap(m=>m.users||[]))];
+    if(act.length)body+=`<div class="warn">예약 없이 사용 중${who.length?' · '+who.map(esc).join(', '):''}</div>`;
+    body+=`<div class="meters">${ms.slice().sort((x,y)=>x.idx-y.idx).map(m=>meterRow(m,'GPU '+m.idx)).join('')}</div>${metricFoot(s.id)}`;
+   }
    if(s.status==='free')a=`<button class="btn go" data-a="start" data-id="${I}">사용 시작</button>${isAdmin?`<button class="btn" data-a="maint" data-id="${I}">점검</button>`:''}`;
    else if(s.status==='busy'&&canManage(s))a=`<button class="btn stop" data-a="end" data-id="${I}">${owns(s)?'사용 종료':'강제 종료'}</button>${owns(s)&&!s.ext?`<button class="btn" data-a="extend" data-id="${I}">연장 (1회)</button>`:''}`;
    else if(s.status==='maint'&&isAdmin)a=`<button class="btn go" data-a="unmaint" data-id="${I}">점검 완료</button>`;
@@ -306,12 +351,15 @@ function render(){
  $('queue').innerHTML=queue.length?queue.map((q,i)=>{
   const tgt=q.target?servers.find(s=>s.id===q.target):null;
   const ready=!!fitFor(q);
-  const acts=canManage(q)?`<div class="acts">${ready?`<button class="btn go" data-a="qstart" data-id="${esc(q.id)}">지금 시작</button>`:''}<button class="btn ghost" data-a="qdel" data-id="${esc(q.id)}">취소</button></div>`:'';
+  const ord=isAdmin&&queue.length>1?`<button class="btn ghost" data-a="qup" data-id="${esc(q.id)}" ${i===0?'disabled':''} aria-label="위로">▲</button><button class="btn ghost" data-a="qdown" data-id="${esc(q.id)}" ${i===queue.length-1?'disabled':''} aria-label="아래로">▼</button>`:'';
+  const mine=canManage(q)?`${ready?`<button class="btn go" data-a="qstart" data-id="${esc(q.id)}">지금 시작</button>`:''}<button class="btn ghost" data-a="qdel" data-id="${esc(q.id)}">취소</button>`:'';
+  const acts=mine||ord?`<div class="acts">${ord}${mine}</div>`:'';
   return `<li class="qi"><span class="num">${i+1}</span><span class="t">${esc(q.name)}${owns(q)?'<span class="mine">나</span>':''}</span><span class="m">${esc(tgt?tgt.name:'아무 서버')}${(q.count|0)>1?` · GPU ${q.count|0}장`:''} · ${hrsLabel(q.hours||STEP)}${q.task?' · '+esc(q.task):''} · ${hm(q.at)} 등록</span>${acts}</li>`;
  }).join(''):'<li class="empty">대기 중인 사람이 없습니다.</li>';
  $('sampleNote').hidden=!preview;
- $('addSrv').hidden=!isAdmin;$('members').hidden=!isAdmin||preview;
+ $('addSrv').hidden=!isAdmin;$('members').hidden=!isAdmin||preview;$('logsBtn').hidden=!isAdmin;
  if(!$('qName').value)$('qName').value=me||(authUser&&authUser.displayName)||'';
+ queueMicrotask(tick);
 }
 
 /* 대기 등록의 GPU 장수: 고른 서버의 GPU 개수까지만 선택 가능 */
@@ -322,7 +370,7 @@ function syncCount(){
  if(sel.options.length!==max)sel.innerHTML=Array.from({length:max},(_,i)=>`<option value="${i+1}">${i+1}장</option>`).join('');
  sel.value=String(prev);sel.disabled=max<=1;
  sel.title=t&&!isGpu(t)?'서버 통째로 예약하는 서버예요':'';
- const h=$('qCountHint');if(h)h.textContent=t&&isGpu(t)&&max>1?`${max}장 모두 = 서버 통째 사용`:'';
+ 
 }
 /* 신청 버튼: 지금 비어 있고 앞에 기다리는 사람이 없으면 '바로 시작', 아니면 '대기 등록' */
 function formPlan(){
@@ -343,7 +391,7 @@ $('qTarget').addEventListener('change',()=>{syncCount();syncPlan()});
 $('qCount').addEventListener('change',syncPlan);
 
 /* ---------- data layer ---------- */
-const local={servers:new Map(),queue:new Map(),gpus:new Map(),members:new Map()};
+const local={servers:new Map(),queue:new Map(),gpus:new Map(),members:new Map(),logs:new Map(),metrics:new Map()};
 async function put(col,id,data){if(db){await fs.setDoc(fs.doc(db,col,id),data)}else{local[col].set(id,data);sync()}}
 async function patch(col,id,data){if(db){await fs.updateDoc(fs.doc(db,col,id),data)}else{local[col].set(id,{...local[col].get(id),...data});sync()}}
 async function del(col,id){if(db){await fs.deleteDoc(fs.doc(db,col,id))}else{local[col].delete(id);sync()}}
@@ -357,7 +405,7 @@ function sync(){
  servers=[...local.servers].map(([id,d])=>({id,...d})).sort((a,b)=>(a.order||0)-(b.order||0));
  queue=[...local.queue].map(([id,d])=>({id,...d})).sort((a,b)=>(a.at||0)-(b.at||0));
  gpus=[...local.gpus].map(([id,d])=>({id,...d}));
- if(preview)members=[...local.members].map(([id,d])=>({id,...d}));render();
+ if(preview){members=[...local.members].map(([id,d])=>({id,...d}));metrics=Object.fromEntries(local.metrics)}render();
 }
 async function safe(fn){try{await fn();return true}catch(e){console.error(e);toast(e&&e.code==='permission-denied'?'권한이 없습니다 (본인 항목만 변경할 수 있어요)':'저장하지 못했습니다. 잠시 후 다시 시도해 주세요');return false}}
 
@@ -398,6 +446,15 @@ function oneServerOk(s,uid,who){
  toast(`${who||'이미'} ${nm}을(를) 사용 중입니다. 한 사람당 서버 한 대만 사용할 수 있어요`);return false;
 }
 const dispName=()=>me||(authUser&&authUser.displayName)||'';
+/* 사용 종료 + 사용 기록 남기기 (how: self 직접 / admin 강제 / auto 자동) */
+function endOps(col,x,how){
+ const ops=[['update',col,x.id,FREE]];
+ if(x.since){
+  const sid=col==='gpus'?x.server:x.id,sv=servers.find(v=>v.id===sid);
+  ops.push(['set','logs',`${x.id}_${x.since}`,{uid:x.uid||'',user:x.user||'',server:sid,serverName:sv?sv.name:'',gpu:col==='gpus'?x.idx:null,task:x.task||'',since:x.since,end:how==='auto'&&x.until?Math.min(Date.now(),x.until+GRACE):Date.now(),until:x.until||null,ext:x.ext||0,how,by:myUid()}]);
+ }
+ return ops;
+}
 
 /* 서버 통째 사용 시작 */
 async function startOn(s,pre){
@@ -464,13 +521,13 @@ document.addEventListener('click',async e=>{
  if(a==='gstart'&&s)return gpuStart(s);
  if(a==='end'&&s){
   if(!owns(s)&&!(await ask('강제 종료',`<p style="margin:0">${esc(s.user||'다른 사용자')} 님의 ${esc(s.name)} 사용을 관리자 권한으로 종료할까요?</p>`,'종료')))return;
-  if(await safe(()=>patch('servers',id,FREE))){const nx=nextFor(id);if(nx)toast(`${s.name}이(가) 비었습니다 · 다음 차례: ${nx.name}`)}
+  if(await safe(()=>batch(endOps('servers',s,owns(s)?'self':'admin')))){const nx=nextFor(id);if(nx)toast(`${s.name}이(가) 비었습니다 · 다음 차례: ${nx.name}`)}
   return;
  }
  if(a==='gend'&&g){
   const sv=servers.find(x=>x.id===g.server);
   if(!owns(g)&&!(await ask('강제 종료',`<p style="margin:0">${esc(g.user||'다른 사용자')} 님의 ${esc(sv?sv.name:'')} GPU ${g.idx} 사용을 관리자 권한으로 종료할까요?</p>`,'종료')))return;
-  if(await safe(()=>patch('gpus',id,FREE))){const nx=nextFor(g.server);if(nx)toast(`GPU ${g.idx}이(가) 비었습니다 · 다음 차례: ${nx.name}`)}
+  if(await safe(()=>batch(endOps('gpus',g,owns(g)?'self':'admin')))){const nx=nextFor(g.server);if(nx)toast(`GPU ${g.idx}이(가) 비었습니다 · 다음 차례: ${nx.name}`)}
   return;
  }
  if((a==='extend'&&s)||(a==='gext'&&g)){
@@ -482,12 +539,18 @@ document.addEventListener('click',async e=>{
  if(a==='maint'&&s){const f=await ask(`${s.name} 점검`,`<label>점검 사유<input name="task" maxlength="80" placeholder="예: 드라이버 업데이트"></label>${isGpu(s)?'<p class="note" style="margin:0">점검 중에는 비어 있는 GPU도 새로 사용할 수 없습니다.</p>':''}`,'점검으로 전환');if(f)safe(()=>patch('servers',id,isGpu(s)?{status:'maint',task:f.task||''}:{...FREE,status:'maint',task:f.task||'',since:Date.now()}));return}
  if(a==='unmaint'&&s)return safe(()=>patch('servers',id,isGpu(s)?{status:'free',task:''}:FREE));
  if(a==='edit'&&s){
-  const f=await ask('서버 편집',srvFields(s)+`<label>삭제하려면 ‘삭제’ 입력<input name="kill" maxlength="4" placeholder="비워 두면 저장만 합니다"></label>`,'저장');
+  const f=await ask('서버 편집',`<div class="note" style="margin:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap">GPU 수집 스크립트용 서버 ID <code>${esc(id)}</code>${copyBtn(id,'ID 복사')}</div>`+srvFields(s)+`<label>삭제하려면 ‘삭제’ 입력<input name="kill" maxlength="4" placeholder="비워 두면 저장만 합니다"></label>`,'저장');
   if(!f)return;
   if(f.kill==='삭제'){if(await safe(()=>batch([['delete','servers',id],...slotsOf(id).map(x=>['delete','gpus',x.id])])))toast(`${s.name}을(를) 삭제했습니다`);return}
   if(f.name)saveServer(id,f,false,s);return;
  }
  if(a==='qdel'&&q)return safe(()=>del('queue',id));
+ if((a==='qup'||a==='qdown')&&q&&isAdmin){
+  const i=queue.findIndex(x=>x.id===id),j=a==='qup'?i-1:i+1;if(j<0||j>=queue.length)return;
+  const o=queue[j];let ta=o.at,tb=q.at;if(ta===tb){ta=a==='qup'?tb-1:tb+1}
+  return safe(()=>batch([['update','queue',q.id,{at:ta}],['update','queue',o.id,{at:tb}]]));
+ }
+ if(a==='notify')return enableNoti();
  if(a==='qstart'&&q){
   const s2=fitFor(q);if(!s2)return toast('조건에 맞는 빈 서버나 GPU가 없습니다');
   const pre={name:q.name,task:q.task,hours:q.hours,uid:q.uid||myUid()};let ok;
@@ -553,7 +616,81 @@ $('qform').addEventListener('submit',async e=>{
  if(await safe(()=>put('queue',newId(),d))){$('qTask').value='';toast(`${name} 님이 대기 ${pos}번으로 등록됐습니다`)}
 });
 
+/* ---------- 자동 종료 · 알림 (화면이 갱신될 때마다 확인) ---------- */
+const tried=new Set();
+function tick(){
+ if(!signedIn()||(db&&!isMember))return;
+ const now=Date.now();
+ // 1) 종료 예정 + 6시간이 지난 사용은 자동 종료 (누가 페이지를 열어 두든 처리)
+ const over=[...servers.filter(x=>!isGpu(x)&&x.status==='busy').map(x=>['servers',x]),...gpus.filter(g=>g.status==='busy').map(g=>['gpus',g])]
+  .filter(([,x])=>x.until&&now>x.until+GRACE&&!tried.has(x.id+'_'+x.since));
+ over.forEach(([col,x])=>{tried.add(x.id+'_'+x.since);setTimeout(()=>batch(endOps(col,x,'auto')).catch(e=>console.warn('auto release skipped',e&&e.code||e)),Math.random()*4000)});
+ // 2) 내 알림
+ const uid=myUid();if(!uid)return;
+ queue.filter(q=>q.uid===uid).forEach(q=>{
+  const first=queue.find(x=>x.target===q.target||!x.target);
+  const s=fitFor(q);
+  if(s&&first&&first.id===q.id)notify(`ready:${q.id}`,'내 차례예요',`${s.name}${isGpu(s)?` GPU ${Math.max(1,q.count|0)}장`:''}이(가) 비었어요. '지금 시작'을 눌러 사용하세요.`);
+ });
+ [...servers.filter(x=>!isGpu(x)&&x.status==='busy'&&x.uid===uid),...gpus.filter(g=>g.status==='busy'&&g.uid===uid)].forEach(x=>{
+  if(!x.until)return;
+  const left=x.until-now,nm=x.server?`${servers.find(v=>v.id===x.server)?.name||''} GPU ${x.idx}`:x.name;
+  if(left<=0)notify(`over:${x.id}:${x.since}`,'종료 예정 시간이 지났어요',`${nm} · 6시간 안에 종료${x.ext?'':'하거나 연장'}하지 않으면 자동으로 종료돼요.`);
+  else if(left<=SOON)notify(`soon:${x.id}:${x.since}`,'종료 3시간 전이에요',`${nm} · ${hm(x.until)}에 종료 예정이에요.${x.ext?'':' 필요하면 1회 연장할 수 있어요.'}`);
+ });
+}
+let seenNoti=[];try{seenNoti=JSON.parse(localStorage.getItem('srv-noti')||'[]')}catch(e){}
+const notiOk=()=>'Notification' in window&&Notification.permission==='granted';
+function notiBtn(){
+ if(!('Notification' in window))return '';
+ if(notiOk())return '<span class="note" style="margin:0">알림 켜짐</span>';
+ if(Notification.permission==='denied')return '<span class="note" style="margin:0" title="브라우저 설정에서 이 사이트의 알림을 허용해 주세요">알림 차단됨</span>';
+ return '<button class="btn" data-a="notify">알림 켜기</button>';
+}
+async function enableNoti(){
+ try{const p=await Notification.requestPermission();toast(p==='granted'?'알림을 켰어요. 사이트를 열어 둔 동안 알려 드려요':'알림이 허용되지 않았어요');render()}
+ catch(e){toast('이 브라우저에서는 알림을 쓸 수 없어요')}
+}
+function notify(key,title,body){
+ if(seenNoti.includes(key))return;
+ seenNoti.push(key);seenNoti=seenNoti.slice(-200);try{localStorage.setItem('srv-noti',JSON.stringify(seenNoti))}catch(e){}
+ toast(`${title} · ${body}`);
+ if(notiOk()){try{new Notification(title,{body,tag:key})}catch(e){}}
+}
 setInterval(render,60000);
+
+/* ---------- 관리자: 사용 기록 ---------- */
+const HOW={self:'직접 종료',admin:'강제 종료',auto:'자동 종료'};
+async function loadLogs(start,end){
+ if(!db)return [...local.logs].map(([id,d])=>({id,...d})).filter(l=>l.since>=start&&l.since<end);
+ const snap=await fs.getDocs(fs.query(fs.collection(db,'logs'),fs.where('since','>=',start),fs.where('since','<',end)));
+ return snap.docs.map(d=>({id:d.id,...d.data()}));
+}
+$('logsBtn').addEventListener('click',()=>{
+ if(!isAdmin)return;
+ const now=new Date(),months=Array.from({length:6},(_,i)=>new Date(now.getFullYear(),now.getMonth()-i,1));
+ const p=ask('사용 기록',`<label>기간<select id="logMonth">${months.map((d,i)=>`<option value="${i}">${d.getFullYear()}년 ${d.getMonth()+1}월</option>`).join('')}</select></label><div id="logBody" class="logs"><p class="note">불러오는 중…</p></div><div id="logCsv"></div>`,'닫기');
+ const load=async()=>{
+  const d=months[+$('logMonth').value],start=d.getTime(),end=new Date(d.getFullYear(),d.getMonth()+1,1).getTime();
+  $('logBody').innerHTML='<p class="note">불러오는 중…</p>';$('logCsv').innerHTML='';
+  let rows;
+  try{rows=(await loadLogs(start,end)).sort((a,b)=>b.since-a.since)}
+  catch(e){console.error(e);$('logBody').innerHTML='<p class="note">기록을 불러오지 못했어요. Firestore 규칙을 확인해 주세요.</p>';return}
+  if(!rows.length){$('logBody').innerHTML='<p class="note">이 기간의 기록이 없어요.</p>';return}
+  const hrs=l=>Math.max(0,((l.end||l.since)-l.since)/3600000);
+  const by={};
+  rows.forEach(l=>{const k=l.uid||l.user;(by[k]=by[k]||{name:l.user||'이름 없음',n:0,h:0});by[k].n++;by[k].h+=hrs(l)});
+  const tot=Object.values(by).sort((a,b)=>b.h-a.h);
+  const where=l=>`${l.serverName||l.server}${l.gpu!=null?` GPU ${l.gpu}`:''}`;
+  $('logBody').innerHTML=`<b>사람별 합계</b><table class="lt"><thead><tr><th>이름</th><th class="r">횟수</th><th class="r">사용 시간</th></tr></thead><tbody>${tot.map(t=>`<tr><td>${esc(t.name)}</td><td class="r">${t.n}</td><td class="r">${t.h.toFixed(1)}시간</td></tr>`).join('')}</tbody></table>
+   <b>상세 기록 (${rows.length}건)</b><table class="lt"><thead><tr><th>시작</th><th>이름</th><th>서버</th><th class="r">시간</th><th>종료</th></tr></thead><tbody>${rows.map(l=>`<tr><td>${hm(l.since)}</td><td>${esc(l.user||'')}</td><td>${esc(where(l))}</td><td class="r">${hrs(l).toFixed(1)}h</td><td><span class="how ${esc(l.how)}">${HOW[l.how]||esc(l.how||'')}</span></td></tr>`).join('')}</tbody></table>`;
+  const csvq=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+  const csv=['시작,종료,이름,서버,GPU,작업,사용시간(시간),연장,종료방식',...rows.map(l=>[new Date(l.since).toLocaleString('ko-KR'),new Date(l.end||l.since).toLocaleString('ko-KR'),l.user,l.serverName||l.server,l.gpu??'',l.task||'',hrs(l).toFixed(2),l.ext?'예':'',HOW[l.how]||l.how].map(csvq).join(','))].join('\n');
+  $('logCsv').innerHTML=copyBtn(csv,'CSV로 복사 (엑셀에 붙여넣기)');
+ };
+ $('logMonth').addEventListener('change',load);load();
+ return p;
+});
 
 /* ---------- connect ---------- */
 function subscribe(){
@@ -561,6 +698,7 @@ function subscribe(){
  const timer=setTimeout(()=>{if(!live)$('sync').textContent='공유 데이터에 연결하지 못했습니다. 연결되면 자동으로 갱신됩니다.'},10000);
  const fail=e=>{console.error(e);clearTimeout(timer);$('sync').textContent=e&&e.code==='permission-denied'?'읽기 권한이 없습니다 · Firestore 규칙을 확인해 주세요':'공유 데이터 연결이 끊겼습니다'};
  unsubs.push(fs.onSnapshot(fs.query(fs.collection(db,'servers'),fs.orderBy('order')),snap=>{servers=snap.docs.map(d=>({id:d.id,...d.data()}));if(!snap.metadata.fromCache&&!live){live=true;clearTimeout(timer);$('sync').textContent='실시간 공유 중 · 모두에게 같은 화면이 보입니다'}render()},fail));
+ unsubs.push(fs.onSnapshot(fs.collection(db,'metrics'),snap=>{metrics=Object.fromEntries(snap.docs.map(d=>[d.id,d.data()]));render()},e=>console.warn('metrics',e.code||e)));
  unsubs.push(fs.onSnapshot(fs.collection(db,'gpus'),snap=>{gpus=snap.docs.map(d=>({id:d.id,...d.data()}));render()},fail));
  unsubs.push(fs.onSnapshot(fs.query(fs.collection(db,'queue'),fs.orderBy('at')),snap=>{queue=snap.docs.map(d=>({id:d.id,...d.data()}));render()},fail));
 }
@@ -572,6 +710,7 @@ if(auth){
  onAuthStateChanged(auth,async u=>{
   authUser=u;isAdmin=false;isMember=false;
   unsubs.forEach(x=>x());unsubs=[];servers=[];queue=[];gpus=[];members=[];
+  metrics={};
   if(!u){render();return}
   $('sync').textContent='불러오는 중…';
   const em=(u.email||'').toLowerCase();
@@ -595,6 +734,10 @@ if(auth){
  local.gpus.set('s0_1',{server:'s0',idx:1,...F});
  local.servers.set('s1',{name:'dms2',gpuModel:'RTX 5090',gpuCount:1,spec:'',ipIn:'192.168.0.12',ipOut:'',mode:'server',gpus:0,status:'busy',user:'나',uid:'preview-me',task:'이미지 증강 실험',since:n-1.08e7,until:n+1.08e7,order:1});
  local.servers.set('s2',{name:'dms3',gpuModel:'RTX 5090',gpuCount:1,spec:'',ipIn:'192.168.0.13',ipOut:'',mode:'server',gpus:0,...F,order:2});
+ local.metrics.set('s0',{at:n-40000,host:'dms1',gpus:[{idx:0,util:87,memUsed:61440,memTotal:97887,temp:71,users:['minji']},{idx:1,util:34,memUsed:12288,memTotal:97887,temp:55,users:['jhkim']}]});
+ local.metrics.set('s1',{at:n-50000,host:'dms2',gpus:[{idx:0,util:3,memUsed:410,memTotal:32607,temp:38,users:[]}]});
+ local.logs.set('a',{uid:'other',user:'민지',server:'s0',serverName:'dms1',gpu:0,task:'LLM 파인튜닝',since:n-5*8.64e7,end:n-3*8.64e7,how:'self'});
+ local.logs.set('b',{uid:'preview-me',user:'나',server:'s2',serverName:'dms3',gpu:null,task:'실험',since:n-4*8.64e7,end:n-3.5*8.64e7,how:'auto'});
  local.queue.set('q0',{name:'서연',uid:'other2',target:'s0',count:2,task:'멀티 GPU 학습',hours:24,at:n-3.6e6});
  local.queue.set('q1',{name:'나',uid:'preview-me',target:'',count:1,task:'데이터 전처리',hours:6,at:n-1.2e6});
  sync();
