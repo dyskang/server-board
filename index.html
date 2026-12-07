@@ -153,6 +153,7 @@ h2{font-size:24px}
 .how.auto{background:var(--maint);color:#111}.how.admin{background:var(--busy);color:#fff}
 .qi .acts .btn[disabled]{opacity:.3;cursor:default}
 dialog{width:min(560px,calc(100vw - 32px))}
+.qi .hold{display:block;color:var(--maint);font-weight:700;font-size:13px;margin-top:2px}
 .tag{font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:2px}
 </style>
 <main class="band" id="main"><div class="wrap main">
@@ -261,6 +262,9 @@ function fitFor(q){
  if(q.target){const s=servers.find(x=>x.id===q.target);return s&&ok(s)?s:null}
  return servers.find(ok)||null;
 }
+/* 다른 서버를 쓰고 있어서 아직 시작할 수 없는 대기 → 그 서버 이름 (끝내면 시작 가능) */
+const holdingOther=(uid,target)=>{const o=heldBy(uid).filter(id=>id!==target);return o.length?(servers.find(v=>v.id===o[0])?.name||'다른 서버'):''};
+const startable=q=>{const s=fitFor(q);return !!s&&!holdingOther(q.uid,s.id)};
 const nextFor=sid=>queue.find(q=>q.target===sid)||queue.find(q=>!q.target);
 const timeLine=(x,now)=>{const late=x.until&&x.until<now;return `${x.ext?'<b style="color:var(--q)">연장됨</b> · ':''}${hm(x.since)}부터 · ${dur(now-x.since)}째 · ${x.until?(late?`<span class="late">${dur(now-x.until)} 초과</span>`:`${dur(x.until-now)} 남음`):'종료 미정'}`};
 
@@ -350,11 +354,11 @@ function render(){
  syncCount();syncPlan();
  $('queue').innerHTML=queue.length?queue.map((q,i)=>{
   const tgt=q.target?servers.find(s=>s.id===q.target):null;
-  const ready=!!fitFor(q);
+  const ready=startable(q),blk=fitFor(q)&&!ready?holdingOther(q.uid,fitFor(q).id):'';
   const ord=isAdmin&&queue.length>1?`<button class="btn ghost" data-a="qup" data-id="${esc(q.id)}" ${i===0?'disabled':''} aria-label="위로">▲</button><button class="btn ghost" data-a="qdown" data-id="${esc(q.id)}" ${i===queue.length-1?'disabled':''} aria-label="아래로">▼</button>`:'';
   const mine=canManage(q)?`${ready?`<button class="btn go" data-a="qstart" data-id="${esc(q.id)}">지금 시작</button>`:''}<button class="btn ghost" data-a="qdel" data-id="${esc(q.id)}">취소</button>`:'';
   const acts=mine||ord?`<div class="acts">${ord}${mine}</div>`:'';
-  return `<li class="qi"><span class="num">${i+1}</span><span class="t">${esc(q.name)}${owns(q)?'<span class="mine">나</span>':''}</span><span class="m">${esc(tgt?tgt.name:'아무 서버')}${(q.count|0)>1?` · GPU ${q.count|0}장`:''} · ${hrsLabel(q.hours||STEP)}${q.task?' · '+esc(q.task):''} · ${hm(q.at)} 등록</span>${acts}</li>`;
+  return `<li class="qi"><span class="num">${i+1}</span><span class="t">${esc(q.name)}${owns(q)?'<span class="mine">나</span>':''}</span><span class="m">${esc(tgt?tgt.name:'아무 서버')}${(q.count|0)>1?` · GPU ${q.count|0}장`:''} · ${hrsLabel(q.hours||STEP)}${q.task?' · '+esc(q.task):''} · ${hm(q.at)} 등록${blk?`<b class="hold">${esc(blk)} 사용 중 · 끝내면 시작 가능</b>`:''}</span>${acts}</li>`;
  }).join(''):'<li class="empty">대기 중인 사람이 없습니다.</li>';
  $('sampleNote').hidden=!preview;
  $('addSrv').hidden=!isAdmin;$('members').hidden=!isAdmin||preview;$('logsBtn').hidden=!isAdmin;
@@ -377,14 +381,17 @@ function formPlan(){
  const t=servers.find(s=>s.id===$('qTarget').value);if(!t)return {mode:'queue'};
  const count=+$('qCount').value||1;
  const fit=fitFor({target:t.id,count});
- const ahead=queue.filter(x=>(x.target===t.id||!x.target)&&x.uid!==myUid()).length;
- return fit&&!ahead?{mode:'start',t,count}:{mode:'queue',t,count,ahead,busy:!fit};
+ const hold=holdingOther(myUid(),t.id);
+ // 앞사람이 다른 서버를 쓰는 중이라 아직 시작할 수 없으면 새치기로 보지 않음
+ const ahead=queue.filter(x=>(x.target===t.id||!x.target)&&x.uid!==myUid()&&!holdingOther(x.uid,t.id)).length;
+ return fit&&!ahead&&!hold?{mode:'start',t,count}:{mode:'queue',t,count,ahead,busy:!fit,hold};
 }
 function syncPlan(){
  const p=formPlan();
  $('qSubmit').textContent=p.mode==='start'?'바로 사용 시작':'대기 등록';
  $('qSubmit').classList.toggle('go',p.mode==='start');$('qSubmit').classList.toggle('pri',p.mode!=='start');
  $('qPlan').textContent=!p.t?'':p.mode==='start'?`${p.t.name}${isGpu(p.t)?` GPU ${p.count}장`:''}이(가) 비어 있어 바로 사용할 수 있어요.`
+  :p.hold&&!p.busy?`지금 ${p.hold}을(를) 사용 중이라 바로 시작할 수는 없어요. 대기로 걸어 두면 ${p.hold} 사용을 끝낸 뒤 시작할 수 있어요.`
   :p.ahead&&!p.busy?`비어 있지만 먼저 기다리는 사람이 ${p.ahead}명 있어 대기로 등록돼요.`:`${p.t.name}이(가) 사용 중이라 대기로 등록돼요.`;
 }
 $('qTarget').addEventListener('change',()=>{syncCount();syncPlan()});
@@ -628,9 +635,9 @@ function tick(){
  // 2) 내 알림
  const uid=myUid();if(!uid)return;
  queue.filter(q=>q.uid===uid).forEach(q=>{
-  const first=queue.find(x=>x.target===q.target||!x.target);
+  const first=queue.find(x=>(x.target===q.target||!x.target)&&startable(x));
   const s=fitFor(q);
-  if(s&&first&&first.id===q.id)notify(`ready:${q.id}`,'내 차례예요',`${s.name}${isGpu(s)?` GPU ${Math.max(1,q.count|0)}장`:''}이(가) 비었어요. '지금 시작'을 눌러 사용하세요.`);
+  if(s&&startable(q)&&first&&first.id===q.id)notify(`ready:${q.id}`,'내 차례예요',`${s.name}${isGpu(s)?` GPU ${Math.max(1,q.count|0)}장`:''}이(가) 비었어요. '지금 시작'을 눌러 사용하세요.`);
  });
  [...servers.filter(x=>!isGpu(x)&&x.status==='busy'&&x.uid===uid),...gpus.filter(g=>g.status==='busy'&&g.uid===uid)].forEach(x=>{
   if(!x.until)return;
